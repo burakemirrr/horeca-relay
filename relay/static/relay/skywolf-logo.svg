@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="sw-bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="55%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0B1324"/>
+    </linearGradient>
+    <linearGradient id="sw-ring" x1="16" y1="12" x2="112" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="sw-wolf-main" x1="64" y1="24" x2="64" y2="106" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
+    </linearGradient>
+    <linearGradient id="sw-wolf-accent" x1="28" y1="30" x2="100" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded Squircle Emblem -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#sw-bg)"/>
+  <rect x="5.5" y="5.5" width="117" height="117" rx="26.5" stroke="url(#sw-ring)" stroke-width="2.5" stroke-opacity="0.85"/>
+
+  <!-- Subtle Geometric Aura -->
+  <polygon points="64,18 104,42 96,92 64,110 32,92 24,42" fill="url(#sw-wolf-accent)" fill-opacity="0.10"/>
+
+  <!-- Left & Right Ears -->
+  <polygon points="34,26 52,44 37,56" fill="url(#sw-wolf-accent)"/>
+  <polygon points="94,26 76,44 91,56" fill="url(#sw-wolf-accent)"/>
+  <polygon points="38,33 48,44 40,51" fill="#0F172A" fill-opacity="0.55"/>
+  <polygon points="90,33 80,44 88,51" fill="#0F172A" fill-opacity="0.55"/>
+
+  <!-- Outer Cheek Facets -->
+  <polygon points="37,56 52,44 46,74 28,66" fill="#94A3B8"/>
+  <polygon points="91,56 76,44 82,74 100,66" fill="#94A3B8"/>
+
+  <!-- Forehead & Crown -->
+  <polygon points="64,34 76,44 64,58 52,44" fill="url(#sw-wolf-main)"/>
+  <polygon points="52,44 64,58 46,74" fill="#E2E8F0"/>
+  <polygon points="76,44 64,58 82,74" fill="#CBD5E1"/>
+
+  <!-- Sharp Glowing Eyes -->
+  <polygon points="44,57 56,60 51,64" fill="#38BDF8"/>
+  <polygon points="84,57 72,60 77,64" fill="#38BDF8"/>
+
+  <!-- Bridge & Snout -->
+  <polygon points="64,58 74,74 64,86 54,74" fill="#F8FAFC"/>
+  <polygon points="46,74 54,74 64,86 48,92 36,78" fill="#CBD5E1"/>
+  <polygon points="82,74 74,74 64,86 80,92 92,78" fill="#94A3B8"/>
+
+  <!-- Lower Jaw & Crest Point -->
+  <polygon points="48,92 64,86 80,92 64,106" fill="url(#sw-wolf-accent)"/>
+
+  <!-- Nose Diamond -->
+  <polygon points="64,81 70,86 64,91 58,86" fill="#0F172A"/>
+</svg>

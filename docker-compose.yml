@@ -1,0 +1,74 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-skywolf_horeca_relay}
+      POSTGRES_USER: ${POSTGRES_USER:-skywolf_horeca}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skywolf_horeca_strong_pass_change_me}
+    volumes:
+      - horeca_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-skywolf_horeca} -d ${POSTGRES_DB:-skywolf_horeca_relay}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - horeca_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  relay:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${RELAY_PORT:-5052}:8000"
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-change-me-in-portainer-to-a-long-random-secret}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-horeca.skywolfecosystem.com,localhost,127.0.0.1}
+      DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-https://horeca.skywolfecosystem.com}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-skywolf_horeca_relay}
+      POSTGRES_USER: ${POSTGRES_USER:-skywolf_horeca}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skywolf_horeca_strong_pass_change_me}
+      REDIS_URL: redis://redis:6379/0
+      SKYWOLF_LICENSE_API_URL: ${SKYWOLF_LICENSE_API_URL:-https://skywolfecosystem.com}
+      SKYWOLF_APP_CODE: ${SKYWOLF_APP_CODE:-skywolf-horeca}
+      RELAY_APP_VERSION: ${RELAY_APP_VERSION:-1.0.1}
+      RELAY_REQUIRE_LICENSE: ${RELAY_REQUIRE_LICENSE:-true}
+      RELAY_REQUIRED_MODULE: ${RELAY_REQUIRED_MODULE:-}
+      RELAY_MAX_SNAPSHOT_MB: ${RELAY_MAX_SNAPSHOT_MB:-64}
+      RELAY_HOST_ONLINE_TTL_SEC: ${RELAY_HOST_ONLINE_TTL_SEC:-15}
+      DJANGO_ADMIN_USERNAME: ${DJANGO_ADMIN_USERNAME:-}
+      DJANGO_ADMIN_PASSWORD: ${DJANGO_ADMIN_PASSWORD:-}
+      DJANGO_ADMIN_EMAIL: ${DJANGO_ADMIN_EMAIL:-admin@skywolfecosystem.com}
+    volumes:
+      - horeca_relay_snapshots:/app/snapshots
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  horeca_postgres_data:
+  horeca_redis_data:
+  horeca_relay_snapshots:

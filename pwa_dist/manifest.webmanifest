@@ -1,0 +1,30 @@
+{
+  "name": "SKYWOLF HORECA",
+  "short_name": "HORECA",
+  "description": "SKYWOLF HORECA — Restoran, Mutfak (KDS) & Paket Servis Bulut Platformu (horeca.skywolfecosystem.com)",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#091326",
+  "theme_color": "#d95d1e",
+  "lang": "tr",
+  "icons": [
+    {
+      "src": "/favicon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/horeca-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}

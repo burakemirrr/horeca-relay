@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>SKYWOLF MAJORSHELL</title>
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="SKYWOLF" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/static/relay/skywolf-logo.svg" />
+  <link rel="apple-touch-icon" href="/static/relay/apple-touch-icon.png" />
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #1d4ed8;
+      --accent-soft: rgba(29, 78, 216, 0.1);
+      --ok: #15803d;
+      --ok-soft: rgba(21, 128, 61, 0.12);
+      --warn: #b45309;
+      --warn-soft: rgba(180, 83, 9, 0.12);
+      --danger: #b91c1c;
+      --danger-soft: rgba(185, 28, 28, 0.12);
+      --radius: 14px;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #243045;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-soft: rgba(59, 130, 246, 0.16);
+      --ok: #4ade80;
+      --ok-soft: rgba(74, 222, 128, 0.14);
+      --warn: #fbbf24;
+      --warn-soft: rgba(251, 191, 36, 0.15);
+      --danger: #f87171;
+      --danger-soft: rgba(248, 113, 113, 0.16);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+      font-size: 14px; line-height: 1.45;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .hidden { display: none !important; }
+
+    /* Login */
+    .login-wrap {
+      min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: calc(20px + var(--safe-top)) 16px calc(24px + var(--safe-bottom));
+    }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      box-shadow: 0 6px 24px rgba(15, 23, 42, 0.06);
+    }
+    .login-card { width: 100%; max-width: 400px; padding: 24px 20px; }
+    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+    .brand img { width: 42px; height: 42px; border-radius: 10px; }
+    .brand h1 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: 0.02em; }
+    .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 5px; color: var(--muted); }
+    .input, select {
+      width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--text); font-size: 15px; outline: none;
+    }
+    .input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .row2 { display: grid; grid-template-columns: 1.3fr 1fr; gap: 10px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      border: 1px solid transparent; border-radius: 10px; padding: 11px 14px;
+      font-weight: 600; font-size: 14px; cursor: pointer; transition: opacity 0.15s;
+    }
+    .btn:active { opacity: 0.78; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); color: #fff; width: 100%; }
+    .btn-outline { background: var(--surface-2); border-color: var(--border); color: var(--text); }
+    .btn-danger { background: var(--danger-soft); color: var(--danger); border-color: transparent; padding: 6px 10px; font-size: 12px; }
+    .btn-sm { padding: 7px 10px; font-size: 12px; border-radius: 8px; }
+
+    /* App Shell */
+    .app-shell { display: flex; flex-direction: column; min-height: 100%; }
+    .topbar {
+      position: sticky; top: 0; z-index: 30;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: calc(10px + var(--safe-top)) 14px 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .topbar-left img { width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0; }
+    .topbar-title { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .topbar-sub { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.ok { background: var(--ok); }
+    .dot.warn { background: var(--warn); }
+
+    .main {
+      flex: 1; padding: 14px 14px calc(82px + var(--safe-bottom));
+      max-width: 820px; width: 100%; margin: 0 auto;
+    }
+
+    /* Bottom iOS Tabbar */
+    .tabbar {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;
+      background: var(--surface); border-top: 1px solid var(--border);
+      padding: 6px 6px calc(8px + var(--safe-bottom));
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px;
+    }
+    .tab-btn {
+      background: none; border: none; color: var(--muted);
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      font-size: 11px; font-weight: 600; padding: 5px 2px; border-radius: 10px; cursor: pointer;
+    }
+    .tab-btn.active { color: var(--accent); background: var(--accent-soft); }
+    .tab-ico { font-size: 17px; line-height: 1; }
+
+    /* Cards & Lists */
+    .kpi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
+    .kpi { padding: 13px; }
+    .kpi-label { font-size: 11px; color: var(--muted); font-weight: 600; }
+    .kpi-val { font-size: 18px; font-weight: 800; margin-top: 4px; }
+    .sec-title { font-size: 13px; font-weight: 700; color: var(--muted); margin: 14px 0 8px; display: flex; justify-content: space-between; align-items: center; }
+    .list { display: flex; flex-direction: column; gap: 8px; }
+    .item { padding: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .item-main { min-width: 0; flex: 1; }
+    .item-title { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .item-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 99px; font-size: 11px; font-weight: 700; }
+    .b-ok { background: var(--ok-soft); color: var(--ok); }
+    .b-warn { background: var(--warn-soft); color: var(--warn); }
+    .b-danger { background: var(--danger-soft); color: var(--danger); }
+    .b-info { background: var(--accent-soft); color: var(--accent); }
+
+    .search-bar { display: flex; gap: 8px; margin-bottom: 12px; }
+    .toast {
+      position: fixed; top: calc(14px + var(--safe-top)); left: 50%; transform: translateX(-50%);
+      z-index: 99; padding: 10px 16px; border-radius: 12px; font-size: 13px; font-weight: 600;
+      background: #0f172a; color: #fff; box-shadow: 0 10px 30px rgba(0,0,0,0.28); max-width: 92vw;
+    }
+    .ios-tip {
+      margin-top: 14px; padding: 10px 12px; border-radius: 12px; font-size: 12px;
+      background: var(--accent-soft); color: var(--text); text-align: center;
+    }
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(15,23,42,0.55); z-index: 60;
+      display: flex; align-items: flex-end; justify-content: center; padding: 12px;
+    }
+    .modal-card { width: 100%; max-width: 460px; padding: 18px; margin-bottom: var(--safe-bottom); }
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- LOGIN VIEW -->
+  <div id="loginView" class="login-wrap">
+    <div class="card login-card">
+      <div class="brand">
+        <img src="/static/relay/skywolf-logo.svg" alt="SKYWOLF" />
+        <div>
+          <h1>SKYWOLF MAJORSHELL</h1>
+          <p>Bulut Mobil &amp; Web Erişimi</p>
+        </div>
+      </div>
+      <form id="loginForm">
+        <div class="row2">
+          <div class="field">
+            <label>İşletme Kimlik No</label>
+            <input id="fBiz" class="input mono" placeholder="SW-XXXX-XXXX" required autocomplete="off" />
+          </div>
+          <div class="field">
+            <label>6 Haneli PIN</label>
+            <input id="fPin" class="input mono" placeholder="123456" inputmode="numeric" required autocomplete="off" />
+          </div>
+        </div>
+        <div class="field">
+          <label>Kullanıcı Adı</label>
+          <input id="fUser" class="input" placeholder="Kullanıcı adınız" required autocomplete="username" />
+        </div>
+        <div class="field">
+          <label>Şifre</label>
+          <input id="fPass" type="password" class="input" placeholder="••••••••" required autocomplete="current-password" />
+        </div>
+        <button id="loginBtn" type="submit" class="btn btn-primary">Sisteme Giriş Yap</button>
+      </form>
+      <div id="iosInstallTip" class="ios-tip hidden">
+        iPhone'a uygulama olarak eklemek için Safari'de <strong>Paylaş</strong> butonuna dokunup <strong>"Ana Ekrana Ekle"</strong> seçin.
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN APP VIEW -->
+  <div id="appView" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <img src="/static/relay/skywolf-logo.svg" alt="SKYWOLF" />
+        <div style="min-width:0">
+          <div id="topCompany" class="topbar-title">SKYWOLF</div>
+          <div class="topbar-sub">
+            <span id="hostDot" class="dot ok"></span>
+            <span id="hostText">Ana PC Çevrimiçi</span>
+            <span id="queuePill" class="badge b-warn hidden"></span>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button id="themeBtn" type="button" class="btn btn-outline btn-sm" title="Tema">◐</button>
+        <button id="refreshBtn" type="button" class="btn btn-outline btn-sm" title="Yenile">↻</button>
+        <button id="logoutBtn" type="button" class="btn btn-outline btn-sm" title="Çıkış">Çıkış</button>
+      </div>
+    </header>
+
+    <main class="main">
+      <!-- TAB: OVERVIEW -->
+      <section id="tab-overview">
+        <div class="kpi-grid">
+          <div class="card kpi"><div class="kpi-label">Toplam Nakit &amp; Banka</div><div id="kLiquid" class="kpi-val">-</div></div>
+          <div class="card kpi"><div class="kpi-label">Aylık Satış Cirosu</div><div id="kSales" class="kpi-val">-</div></div>
+          <div class="card kpi"><div class="kpi-label">Açık Alacaklar</div><div id="kRec" class="kpi-val">-</div></div>
+          <div class="card kpi"><div class="kpi-label">Kritik Stok</div><div id="kCrit" class="kpi-val">-</div></div>
+        </div>
+        <div class="sec-title"><span>Son Faturalar</span></div>
+        <div id="ovInvoices" class="list"></div>
+        <div class="sec-title"><span>Kritik Stok Uyarıları</span></div>
+        <div id="ovCriticals" class="list"></div>
+      </section>
+
+      <!-- TAB: STOCKS -->
+      <section id="tab-stocks" class="hidden">
+        <div class="search-bar">
+          <input id="stockQ" class="input" placeholder="Ürün adı, kodu veya barkod ara..." />
+          <button id="scanBtn" type="button" class="btn btn-outline" title="Kamera ile Barkod Oku">📷</button>
+        </div>
+        <div id="stockList" class="list"></div>
+      </section>
+
+      <!-- TAB: FINANCE -->
+      <section id="tab-finance" class="hidden">
+        <div class="sec-title">
+          <span>Kasalar &amp; Bankalar</span>
+          <button id="openCashModalBtn" type="button" class="btn btn-primary btn-sm" style="width:auto">+ Kasa Hareketi</button>
+        </div>
+        <div id="regList" class="list"></div>
+        <div class="sec-title"><span>Son Kasa Hareketleri</span></div>
+        <div id="movList" class="list"></div>
+      </section>
+
+      <!-- TAB: CUSTOMERS -->
+      <section id="tab-customers" class="hidden">
+        <div class="search-bar">
+          <input id="custQ" class="input" placeholder="Cari ünvan, kod veya telefon ara..." />
+        </div>
+        <div id="custList" class="list"></div>
+      </section>
+
+      <!-- TAB: INVOICES -->
+      <section id="tab-invoices" class="hidden">
+        <div class="search-bar">
+          <input id="invQ" class="input" placeholder="Fatura no veya cari ara..." />
+        </div>
+        <div id="invList" class="list"></div>
+      </section>
+    </main>
+
+    <nav class="tabbar">
+      <button class="tab-btn active" data-tab="overview"><span class="tab-ico">📊</span><span>Özet</span></button>
+      <button class="tab-btn" data-tab="stocks"><span class="tab-ico">📦</span><span>Stok</span></button>
+      <button class="tab-btn" data-tab="finance"><span class="tab-ico">💰</span><span>Kasa</span></button>
+      <button class="tab-btn" data-tab="customers"><span class="tab-ico">👥</span><span>Cari</span></button>
+      <button class="tab-btn" data-tab="invoices"><span class="tab-ico">🧾</span><span>Fatura</span></button>
+    </nav>
+  </div>
+
+  <!-- ADD CASH MOVEMENT MODAL -->
+  <div id="cashModal" class="modal-bg hidden">
+    <div class="card modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+        <strong>Yeni Kasa Hareketi</strong>
+        <button id="closeCashModalBtn" type="button" class="btn btn-outline btn-sm">Kapat</button>
+      </div>
+      <form id="cashForm">
+        <div class="field"><label>Kasa</label><select id="cReg"></select></div>
+        <div class="row2">
+          <div class="field">
+            <label>İşlem Tipi</label>
+            <select id="cType">
+              <option value="TAHSILAT">Tahsilat (Giriş +)</option>
+              <option value="ODEME">Ödeme (Çıkış -)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Tutar (₺)</label>
+            <input id="cAmount" type="number" step="0.01" min="0.01" class="input mono" required />
+          </div>
+        </div>
+        <div class="field"><label>Açıklama</label><input id="cDesc" class="input" placeholder="Örn: Müşteri tahsilatı" required /></div>
+        <button type="submit" class="btn btn-primary">Ana PC'ye Gönder</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+
+    const $ = (id) => document.getElementById(id);
+    const fmt = (v) => new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(Number(v || 0));
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+
+    let session = null;
+    let activeTab = 'overview';
+    let cashRegisters = [];
+    let pollTimer = null;
+
+    function toast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    function applyTheme(t) {
+      document.documentElement.setAttribute('data-theme', t);
+      localStorage.setItem('sw_pwa_theme', t);
+    }
+    applyTheme(localStorage.getItem('sw_pwa_theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+    $('themeBtn').onclick = () => applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+
+    // Show iOS install hint only on iOS Safari when NOT standalone
+    const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    if (isIos && !isStandalone) $('iosInstallTip').classList.remove('hidden');
+
+    async function apiGet(path) {
+      const sep = path.includes('?') ? '&' : '?';
+      const r = await fetch(`${path}${sep}company_id=${session.user.company_id}`, {
+        headers: { 'X-Relay-Client-Token': session.token }
+      });
+      const j = await r.json();
+      if (r.status === 401) { logout(); throw new Error(j.error || 'Oturum sona erdi'); }
+      if (!j.ok) throw new Error(j.error || 'İşlem başarısız');
+      return j;
+    }
+
+    async function submitOp(command, payload) {
+      const opId = (crypto.randomUUID ? crypto.randomUUID() : `op-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      const r = await fetch('/api/pwa/op', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Relay-Client-Token': session.token },
+        body: JSON.stringify({ op_id: opId, command, payload, user_name: session.user.full_name || session.user.username })
+      });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || 'Gönderilemedi');
+      toast(j.message || 'İşlem gönderildi.');
+      setTimeout(() => loadTab(activeTab), 2800);
+    }
+
+    async function loadTab(tab) {
+      if (!session) return;
+      try {
+        if (tab === 'overview') {
+          const d = await apiGet('/api/pwa/overview');
+          $('hostDot').className = 'dot ' + (d.host_online ? 'ok' : 'warn');
+          $('hostText').textContent = d.host_online ? 'Ana PC Çevrimiçi' : 'Ana PC Çevrimdışı (Kuyruk)';
+          if (d.queued_count > 0) { $('queuePill').textContent = `${d.queued_count} kuyrukta`; $('queuePill').classList.remove('hidden'); }
+          else { $('queuePill').classList.add('hidden'); }
+          $('kLiquid').textContent = fmt(d.kpis.total_liquid);
+          $('kSales').textContent = fmt(d.kpis.monthly_sales);
+          $('kRec').textContent = fmt(d.kpis.open_receivables);
+          $('kCrit').textContent = `${d.kpis.critical_stock_count} ürün`;
+          $('ovInvoices').innerHTML = d.recent_invoices.length ? d.recent_invoices.map((i) => `
+            <div class="card item">
+              <div class="item-main"><div class="item-title">${esc(i.customer_name)}</div><div class="item-sub mono">${esc(i.invoice_no)} · ${esc(i.invoice_date)}</div></div>
+              <div style="text-align:right"><div class="mono" style="font-weight:700">${fmt(i.grand_total)}</div><span class="badge ${i.status==='IPTAL'?'b-danger':'b-ok'}">${esc(i.invoice_type)}</span></div>
+            </div>`).join('') : '<div class="card item"><span class="item-sub">Henüz fatura yok.</span></div>';
+          $('ovCriticals').innerHTML = d.critical_stocks.length ? d.critical_stocks.map((s) => `
+            <div class="card item">
+              <div class="item-main"><div class="item-title">${esc(s.name)}</div><div class="item-sub mono">${esc(s.code)}</div></div>
+              <span class="badge b-danger mono">${s.qty} / min ${s.min_stock} ${esc(s.unit)}</span>
+            </div>`).join('') : '<div class="card item"><span class="item-sub">Kritik seviyede ürün yok.</span></div>';
+        } else if (tab === 'stocks') {
+          const d = await apiGet(`/api/pwa/stocks?q=${encodeURIComponent($('stockQ').value)}`);
+          $('stockList').innerHTML = d.items.length ? d.items.map((s) => `
+            <div class="card item">
+              <div class="item-main">
+                <div class="item-title">${esc(s.name)}</div>
+                <div class="item-sub mono">${esc(s.code)}${s.barcode ? ' · ' + esc(s.barcode) : ''} · ${esc(s.category)}</div>
+              </div>
+              <div style="text-align:right">
+                <div class="mono" style="font-weight:700">${fmt(s.sale_price)}</div>
+                <span class="badge ${s.qty <= s.min_stock ? 'b-danger' : 'b-info'} mono">${s.qty} ${esc(s.unit)}</span>
+              </div>
+            </div>`).join('') : '<div class="card item"><span class="item-sub">Ürün bulunamadı.</span></div>';
+        } else if (tab === 'finance') {
+          const d = await apiGet('/api/pwa/finance');
+          cashRegisters = d.registers || [];
+          $('cReg').innerHTML = cashRegisters.map((r) => `<option value="${r.id}">${esc(r.name)} (${fmt(r.balance)})</option>`).join('');
+          const allAcc = [
+            ...cashRegisters.map((r) => `<div class="card item"><div class="item-main"><div class="item-title">💵 ${esc(r.name)}</div><div class="item-sub mono">${esc(r.code)}</div></div><div class="mono" style="font-weight:800;color:${r.balance<0?'var(--danger)':'var(--ok)'}">${fmt(r.balance)}</div></div>`),
+            ...(d.banks || []).map((b) => `<div class="card item"><div class="item-main"><div class="item-title">🏦 ${esc(b.bank_name)}</div><div class="item-sub mono">${esc(b.code)}</div></div><div class="mono" style="font-weight:800">${fmt(b.balance)}</div></div>`)
+          ];
+          $('regList').innerHTML = allAcc.join('') || '<div class="card item"><span class="item-sub">Kasa/banka kaydı yok.</span></div>';
+          $('movList').innerHTML = (d.movements || []).map((m) => `
+            <div class="card item">
+              <div class="item-main">
+                <div class="item-title">${esc(m.description || m.movement_type)}</div>
+                <div class="item-sub">${esc(m.register_name || '')} · ${esc(m.movement_date)} · ${esc(m.created_by)}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <div class="mono" style="font-weight:700;color:${m.incoming>0?'var(--ok)':'var(--danger)'}">${m.incoming>0 ? '+' + fmt(m.incoming) : '-' + fmt(m.outgoing)}</div>
+                <button class="btn btn-danger" onclick="delCashMov(${m.id})">Sil</button>
+              </div>
+            </div>`).join('') || '<div class="card item"><span class="item-sub">Kasa hareketi yok.</span></div>';
+        } else if (tab === 'customers') {
+          const d = await apiGet(`/api/pwa/customers?q=${encodeURIComponent($('custQ').value)}`);
+          $('custList').innerHTML = d.items.length ? d.items.map((c) => {
+            const digits = (c.phone || '').replace(/\D/g, '');
+            const wa = digits ? `<a class="btn btn-outline btn-sm" href="https://wa.me/${digits.startsWith('0')?'90'+digits.slice(1):digits}" target="_blank">WhatsApp</a>` : '';
+            const tel = c.phone ? `<a class="btn btn-outline btn-sm" href="tel:${esc(c.phone)}">Ara</a>` : '';
+            return `<div class="card item" style="flex-direction:column;align-items:stretch">
+              <div style="display:flex;justify-content:space-between;gap:10px">
+                <div class="item-main"><div class="item-title">${esc(c.title)}</div><div class="item-sub mono">${esc(c.code)} · ${esc(c.city || c.account_type)}</div></div>
+                <div class="mono" style="font-weight:800;color:${c.balance>0?'var(--danger)':'var(--ok)'}">${fmt(c.balance)}</div>
+              </div>
+              ${(tel || wa) ? `<div style="display:flex;gap:8px;margin-top:6px">${tel}${wa}</div>` : ''}
+            </div>`;
+          }).join('') : '<div class="card item"><span class="item-sub">Cari bulunamadı.</span></div>';
+        } else if (tab === 'invoices') {
+          const d = await apiGet(`/api/pwa/invoices?q=${encodeURIComponent($('invQ').value)}`);
+          $('invList').innerHTML = d.items.length ? d.items.map((i) => `
+            <div class="card item">
+              <div class="item-main"><div class="item-title">${esc(i.customer_name)}</div><div class="item-sub mono">${esc(i.invoice_no)} · ${esc(i.invoice_date)}</div></div>
+              <div style="text-align:right"><div class="mono" style="font-weight:700">${fmt(i.grand_total)}</div><span class="badge ${i.status==='IPTAL'?'b-danger':'b-ok'}">${esc(i.invoice_type)} · ${esc(i.status)}</span></div>
+            </div>`).join('') : '<div class="card item"><span class="item-sub">Fatura bulunamadı.</span></div>';
+        }
+      } catch (e) {
+        toast(e.message || 'Veri alınamadı');
+      }
+    }
+
+    window.delCashMov = async (id) => {
+      if (!confirm('Bu kasa hareketini silmek istiyor musunuz?')) return;
+      try { await submitOp('delete_cash_movement', { id }); } catch (e) { toast(e.message); }
+    };
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('main section').forEach((s) => s.classList.add('hidden'));
+      $(`tab-${tab}`).classList.remove('hidden');
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+      loadTab(tab);
+    }
+    document.querySelectorAll('.tab-btn').forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
+
+    function enterApp(sess) {
+      session = sess;
+      localStorage.setItem('sw_pwa_session', JSON.stringify(sess));
+      $('topCompany').textContent = sess.company_name || sess.business_code;
+      $('loginView').classList.add('hidden');
+      $('appView').classList.remove('hidden');
+      switchTab('overview');
+      clearInterval(pollTimer);
+      pollTimer = setInterval(() => loadTab(activeTab), 8000);
+    }
+
+    function logout() {
+      session = null;
+      clearInterval(pollTimer);
+      localStorage.removeItem('sw_pwa_session');
+      $('appView').classList.add('hidden');
+      $('loginView').classList.remove('hidden');
+    }
+
+    $('logoutBtn').onclick = logout;
+    $('refreshBtn').onclick = () => { loadTab(activeTab); toast('Güncellendi'); };
+    $('stockQ').oninput = () => loadTab('stocks');
+    $('custQ').oninput = () => loadTab('customers');
+    $('invQ').oninput = () => loadTab('invoices');
+
+    $('openCashModalBtn').onclick = () => $('cashModal').classList.remove('hidden');
+    $('closeCashModalBtn').onclick = () => $('cashModal').classList.add('hidden');
+    $('cashForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const t = $('cType').value;
+      const amt = Number($('cAmount').value || 0).toFixed(2);
+      const today = new Date().toISOString().slice(0, 10);
+      try {
+        await submitOp('add_cash_movement', {
+          req: {
+            cash_register_id: Number($('cReg').value),
+            movement_type: t,
+            incoming: t === 'TAHSILAT' ? amt : '0.00',
+            outgoing: t === 'ODEME' ? amt : '0.00',
+            description: $('cDesc').value.trim(),
+            ref_no: 'PWA-' + Date.now().toString().slice(-5),
+            movement_date: today,
+          }
+        });
+        $('cashModal').classList.add('hidden');
+        $('cAmount').value = '';
+        $('cDesc').value = '';
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+
+    $('scanBtn').onclick = async () => {
+      if (!('BarcodeDetector' in window)) {
+        toast('Bu tarayıcıda doğrudan barkod tarayıcı yok — barkodu arama kutusuna yazabilirsiniz.');
+        $('stockQ').focus();
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'qr_code'] });
+        const v = document.createElement('video');
+        v.srcObject = stream; await v.play();
+        toast('Barkodu kameraya tutun...');
+        const scan = async () => {
+          const codes = await det.detect(v);
+          if (codes.length) {
+            stream.getTracks().forEach((t) => t.stop());
+            $('stockQ').value = codes[0].rawValue;
+            loadTab('stocks');
+            toast('Barkod okundu: ' + codes[0].rawValue);
+            return;
+          }
+          requestAnimationFrame(scan);
+        };
+        requestAnimationFrame(scan);
+      } catch {
+        toast('Kamera erişimi reddedildi.');
+      }
+    };
+
+    $('loginForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = $('loginBtn');
+      btn.disabled = true; btn.textContent = 'Bağlanıyor...';
+      try {
+        const r = await fetch('/api/pwa/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            business_code: $('fBiz').value.trim().toUpperCase(),
+            pin: $('fPin').value.trim(),
+            username: $('fUser').value.trim(),
+            password: $('fPass').value,
+            device_id: localStorage.getItem('sw_pwa_devid') || (() => { const id = 'pwa-' + Math.random().toString(36).slice(2, 12); localStorage.setItem('sw_pwa_devid', id); return id; })(),
+            device_name: /iPhone/i.test(navigator.userAgent) ? 'iPhone Safari' : /iPad/i.test(navigator.userAgent) ? 'iPad Safari' : 'Web Tarayıcı'
+          })
+        });
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error || 'Giriş başarısız');
+        localStorage.setItem('sw_pwa_last_biz', $('fBiz').value.trim().toUpperCase());
+        enterApp(j);
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        btn.disabled = false; btn.textContent = 'Sisteme Giriş Yap';
+      }
+    };
+
+    // Restore saved session or last business code
+    const savedBiz = localStorage.getItem('sw_pwa_last_biz');
+    if (savedBiz) $('fBiz').value = savedBiz;
+    try {
+      const saved = JSON.parse(localStorage.getItem('sw_pwa_session') || 'null');
+      if (saved && saved.token && saved.user) enterApp(saved);
+    } catch {}
+  </script>
+</body>
+</html>
