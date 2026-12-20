@@ -617,11 +617,9 @@ def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
         for o in closed_today:
             ts = o.get("closed_at") or o.get("created_at") or ""
             hr = f"{ts[11:13]}:00" if len(ts) >= 13 else "00:00"
-            hr_map.setdefault(hr, {"hour": hr, "order_count": 0, "revenue": 0.0, "total_amount": 0.0})
+            hr_map.setdefault(hr, {"hour_label": hr, "order_count": 0, "revenue": 0.0})
             hr_map[hr]["order_count"] += 1
-            new_rev = round(hr_map[hr]["revenue"] + _f(o.get("grand_total")), 2)
-            hr_map[hr]["revenue"] = new_rev
-            hr_map[hr]["total_amount"] = new_rev
+            hr_map[hr]["revenue"] = round(hr_map[hr]["revenue"] + _f(o.get("grand_total")), 2)
 
         pays = _rows(
             conn,
@@ -633,7 +631,7 @@ def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
         anoms = _rows(
             conn,
             """
-            SELECT i.created_at, o.order_no, COALESCE(t.name, o.order_type) AS table_name,
+            SELECT i.id AS item_id, i.created_at, o.order_no, COALESCE(t.name, o.order_type) AS table_or_channel,
                    i.product_name, i.kds_status, i.is_complimentary,
                    i.cancelled_by, i.cancel_reason,
                    CAST(i.qty AS REAL) * CAST(i.unit_price AS REAL) AS amount
@@ -646,53 +644,58 @@ def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
             """,
             (cid, today_s),
         )
-        anomaly_list = []
+        radar_list = []
         cancel_cnt = 0
+        cancel_total = 0.0
         comp_cnt = 0
-        anom_total = 0.0
+        comp_total = 0.0
         for a in anoms:
             is_cancel = a.get("kds_status") == "CANCELLED"
+            amt = round(_f(a.get("amount")), 2)
             if is_cancel:
                 cancel_cnt += 1
+                cancel_total = round(cancel_total + amt, 2)
             else:
                 comp_cnt += 1
-            amt = round(_f(a.get("amount")), 2)
-            anom_total = round(anom_total + amt, 2)
-            anomaly_list.append(
+                comp_total = round(comp_total + amt, 2)
+            radar_list.append(
                 {
-                    "created_at": a.get("created_at") or "",
+                    "item_id": a.get("item_id") or 0,
                     "order_no": a.get("order_no") or "",
-                    "table_name": a.get("table_name") or "",
-                    "kind": "IPTAL" if is_cancel else "IKRAM",
+                    "table_or_channel": a.get("table_or_channel") or "",
+                    "kind": "CANCELLED" if is_cancel else "COMPLIMENTARY",
                     "product_name": a.get("product_name") or "",
+                    "amount": amt,
                     "actor": a.get("cancelled_by") or "Personel",
                     "reason": a.get("cancel_reason") or ("İkram" if not is_cancel else ""),
-                    "amount": amt,
+                    "created_at": a.get("created_at") or "",
                 }
             )
 
         return True, {
-            "date": today_s,
-            "daily_revenue": daily_rev,
+            "today_revenue": daily_rev,
+            "open_tables_total": open_risk,
+            "open_tables_count": _i((occ_tables_row or {}).get("c")),
+            "total_tables_count": _i((total_tables_row or {}).get("c")),
+            "closed_orders_today": len(closed_today),
+            "active_orders_count": len(open_ords),
+            "avg_prep_minutes": 0.0,
+            "cancelled_total_today": cancel_total,
+            "cancelled_count_today": cancel_cnt,
+            "complimentary_total_today": comp_total,
+            "complimentary_count_today": comp_cnt,
+            "cash_total_today": round(pay_map.get("CASH", 0.0), 2),
+            "card_total_today": round(pay_map.get("CARD", 0.0), 2),
+            "online_total_today": round(pay_map.get("ONLINE_PLATFORM", 0.0), 2),
+            "meal_card_total_today": round(pay_map.get("MEAL_CARD", 0.0), 2),
+            "channel_breakdown": list(ch_map.values()),
+            "hourly_traffic": sorted(hr_map.values(), key=lambda x: x["hour_label"]),
+            "security_radar": radar_list,
+            "courier_summary": [],
+            "pending_print_queue_count": _i((pq_row or {}).get("c")),
             "daily_cost_total": 0.0,
             "daily_gross_profit": daily_rev,
             "profit_margin_pct": 100.0 if daily_rev > 0 else 0.0,
-            "closed_order_count": len(closed_today),
-            "open_table_risk_total": open_risk,
-            "occupied_table_count": _i((occ_tables_row or {}).get("c")),
-            "total_table_count": _i((total_tables_row or {}).get("c")),
-            "avg_kitchen_prep_minutes": 0.0,
-            "cash_total": round(pay_map.get("CASH", 0.0), 2),
-            "card_total": round(pay_map.get("CARD", 0.0), 2),
-            "online_total": round(pay_map.get("ONLINE_PLATFORM", 0.0), 2),
-            "meal_card_total": round(pay_map.get("MEAL_CARD", 0.0), 2),
-            "cancel_count": cancel_cnt,
-            "complimentary_count": comp_cnt,
-            "cancel_and_comp_total": anom_total,
-            "pending_print_queue": _i((pq_row or {}).get("c")),
-            "channel_breakdown": list(ch_map.values()),
-            "hourly_sales": sorted(hr_map.values(), key=lambda x: x["hour"]),
-            "anomalies": anomaly_list,
         }
 
     return False, None
