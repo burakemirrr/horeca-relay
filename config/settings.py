@@ -128,7 +128,10 @@ STORAGES = {
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # --- SkyWolf HORECA Relay Settings ---
-SKYWOLF_LICENSE_API_URL = os.environ.get("SKYWOLF_LICENSE_API_URL", "https://skywolfecosystem.com").rstrip("/")
+_raw_lic_url = os.environ.get("SKYWOLF_LICENSE_API_URL", "https://skywolfecosystem.com").strip().rstrip("/")
+if not _raw_lic_url or "api.skywolfecosystem.com" in _raw_lic_url.lower():
+    _raw_lic_url = "https://skywolfecosystem.com"
+SKYWOLF_LICENSE_API_URL = _raw_lic_url
 SKYWOLF_APP_CODE = os.environ.get("SKYWOLF_APP_CODE", "skywolf-horeca").strip()
 RELAY_REQUIRE_LICENSE = os.environ.get("RELAY_REQUIRE_LICENSE", "true").strip().lower() in ("1", "true", "yes")
 RELAY_REQUIRED_MODULE = os.environ.get("RELAY_REQUIRED_MODULE", "").strip().upper()

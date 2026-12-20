@@ -35,7 +35,14 @@ def verify_skywolf_license(
     if cached is not None:
         return cached
 
-    api_url = f"{settings.SKYWOLF_LICENSE_API_URL}/api/v1/license/check"
+    base_url = (getattr(settings, "SKYWOLF_LICENSE_API_URL", "") or "https://skywolfecosystem.com").strip().rstrip("/")
+    if not base_url or "api.skywolfecosystem.com" in base_url.lower():
+        base_url = "https://skywolfecosystem.com"
+
+    candidate_urls = [f"{base_url}/api/v1/license/check"]
+    if base_url != "https://skywolfecosystem.com":
+        candidate_urls.append("https://skywolfecosystem.com/api/v1/license/check")
+
     payload = {
         "license_key": key,
         "activate": False,
@@ -46,11 +53,18 @@ def verify_skywolf_license(
         "app_version": getattr(settings, "RELAY_APP_VERSION", "1.0.1"),
         "nonce": uuid.uuid4().hex,
     }
-    try:
-        resp = requests.post(api_url, json=payload, timeout=10)
-        data = resp.json()
-    except Exception as exc:
-        return False, f"Lisans sunucusuna ulaşılamadı: {exc}"
+    data = None
+    last_exc = None
+    for api_url in candidate_urls:
+        try:
+            resp = requests.post(api_url, json=payload, timeout=10)
+            data = resp.json()
+            break
+        except Exception as exc:
+            last_exc = exc
+            continue
+    if data is None:
+        return False, f"Lisans sunucusuna ulaşılamadı: {last_exc}"
 
     root = data.get("data") if isinstance(data.get("data"), dict) else data
     valid = bool(root.get("valid") or data.get("valid") or (data.get("success") and root.get("status") == "active"))
