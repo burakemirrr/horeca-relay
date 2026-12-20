@@ -4,7 +4,6 @@ from django.conf import settings
 from django.contrib import admin
 from django.http import FileResponse, HttpResponseNotFound
 from django.urls import include, path
-from django.views.generic import RedirectView
 
 from relay import pwa_rpc, pwa_views
 from relay.views import health_view
@@ -21,7 +20,6 @@ urlpatterns = [
     path("", pwa_spa_index, name="pwa-index"),
     path("health", health_view, name="health"),
     path("health/", health_view, name="health-slash"),
-    path("admin", RedirectView.as_view(url="/admin/", permanent=False)),
     path("admin/", admin.site.urls),
     path("api/relay/", include("relay.urls")),
     path("api/pwa/rpc", pwa_rpc.pwa_rpc_view, name="pwa-rpc"),

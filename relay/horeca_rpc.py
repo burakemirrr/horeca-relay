@@ -1,0 +1,613 @@
+"""
+SKYWOLF HORECA — Bulut Relay PWA RPC Okuma Katmani
+Ana PC'nin yukledigi SQLite snapshot uzerinden tum HORECA ekranlarinin
+(Salon/Masa, KDS, Kurye, Yemeksepeti/Getir, Patron Canli Ekrani, Yazici Rotalari)
+canli okuma komutlarini servis eder.
+"""
+
+import json
+from datetime import date, datetime
+
+
+def _f(v) -> float:
+    try:
+        return float(v or 0)
+    except Exception:
+        return 0.0
+
+
+def _i(v, default: int = 0) -> int:
+    try:
+        return int(v)
+    except Exception:
+        return default
+
+
+def _rows(conn, sql: str, params=()):
+    try:
+        cur = conn.execute(sql, params)
+        cols = [d[0] for d in (cur.description or [])]
+        return [{cols[idx]: r[idx] for idx in range(len(cols))} for r in cur.fetchall()]
+    except Exception:
+        return []
+
+
+def _one(conn, sql: str, params=()):
+    try:
+        cur = conn.execute(sql, params)
+        row = cur.fetchone()
+        if row is None:
+            return None
+        cols = [d[0] for d in (cur.description or [])]
+        return {cols[idx]: row[idx] for idx in range(len(cols))}
+    except Exception:
+        return None
+
+
+def _build_order_dto(conn, order_row: dict) -> dict:
+    oid = order_row["id"]
+    items = _rows(
+        conn,
+        """
+        SELECT i.*, COALESCE(s.name, '') AS station_name
+        FROM horeca_order_items i
+        LEFT JOIN horeca_kitchen_stations s ON s.id = i.station_id
+        WHERE i.order_id = ?
+        ORDER BY i.id ASC
+        """,
+        (oid,),
+    )
+    dto_items = []
+    for it in items:
+        qty = _f(it.get("qty"))
+        unit_price = _f(it.get("unit_price"))
+        is_comp = bool(it.get("is_complimentary"))
+        line_total = 0.0 if (is_comp or it.get("kds_status") == "CANCELLED") else round(qty * unit_price, 2)
+        dto_items.append(
+            {
+                "id": it["id"],
+                "order_id": oid,
+                "product_id": it.get("product_id"),
+                "product_name": it.get("product_name") or "",
+                "station_id": it.get("station_id"),
+                "station_name": it.get("station_name") or "",
+                "qty": qty,
+                "unit_price": unit_price,
+                "vat_rate": _f(it.get("vat_rate") or 10),
+                "line_total": line_total,
+                "modifiers_json": it.get("modifiers_json") or "[]",
+                "note": it.get("note") or "",
+                "kds_status": it.get("kds_status") or "NEW",
+                "is_complimentary": is_comp,
+                "cancel_reason": it.get("cancel_reason") or "",
+                "cancelled_by": it.get("cancelled_by") or "",
+                "created_at": it.get("created_at") or "",
+                "ready_at": it.get("ready_at"),
+            }
+        )
+
+    payments = _rows(
+        conn,
+        "SELECT * FROM horeca_payments WHERE order_id = ? ORDER BY id ASC",
+        (oid,),
+    )
+    dto_payments = [
+        {
+            "id": p["id"],
+            "order_id": oid,
+            "method": p.get("method") or "CASH",
+            "amount": _f(p.get("amount")),
+            "received_by": p.get("received_by") or "",
+            "note": p.get("note") or "",
+            "created_at": p.get("created_at") or "",
+        }
+        for p in payments
+    ]
+
+    grand_total = _f(order_row.get("grand_total"))
+    paid_total = _f(order_row.get("paid_total"))
+    remaining = round(max(0.0, grand_total - paid_total), 2)
+
+    table_name = None
+    if order_row.get("table_id"):
+        trow = _one(conn, "SELECT name FROM horeca_tables WHERE id = ?", (order_row["table_id"],))
+        if trow:
+            table_name = trow["name"]
+
+    courier_name = None
+    if order_row.get("courier_id"):
+        crow = _one(conn, "SELECT name FROM horeca_couriers WHERE id = ?", (order_row["courier_id"],))
+        if crow:
+            courier_name = crow["name"]
+
+    return {
+        "id": oid,
+        "order_no": order_row.get("order_no") or "",
+        "order_type": order_row.get("order_type") or "DINE_IN",
+        "external_order_id": order_row.get("external_order_id") or "",
+        "table_id": order_row.get("table_id"),
+        "table_name": table_name,
+        "guest_count": _i(order_row.get("guest_count"), 1),
+        "customer_id": order_row.get("customer_id"),
+        "customer_name": order_row.get("customer_name") or "",
+        "customer_phone": order_row.get("customer_phone") or "",
+        "delivery_address": order_row.get("delivery_address") or "",
+        "delivery_note": order_row.get("delivery_note") or "",
+        "payment_expectation": order_row.get("payment_expectation") or "CASH",
+        "waiter_id": order_row.get("waiter_id"),
+        "waiter_name": order_row.get("waiter_name") or "",
+        "courier_id": order_row.get("courier_id"),
+        "courier_name": courier_name,
+        "delivery_status": order_row.get("delivery_status") or "PENDING",
+        "status": order_row.get("status") or "OPEN",
+        "subtotal": _f(order_row.get("subtotal")),
+        "discount": _f(order_row.get("discount")),
+        "service_fee": _f(order_row.get("service_fee")),
+        "tax_total": _f(order_row.get("tax_total")),
+        "grand_total": grand_total,
+        "paid_total": paid_total,
+        "remaining_total": remaining,
+        "note": order_row.get("note") or "",
+        "created_at": order_row.get("created_at") or "",
+        "closed_at": order_row.get("closed_at"),
+        "items": dto_items,
+        "payments": dto_payments,
+    }
+
+
+def _elapsed_minutes(ts_str: str) -> int:
+    if not ts_str:
+        return 0
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            dt = datetime.strptime(ts_str[:19], fmt)
+            return max(0, int((datetime.now() - dt).total_seconds() // 60))
+        except Exception:
+            continue
+    return 0
+
+
+def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
+    """
+    Returns (handled: bool, payload_data).
+    If handled is False, caller continues normal ERP / queue handling.
+    """
+    if cmd == "list_horeca_floor_plan":
+        zones = _rows(
+            conn,
+            "SELECT id, name, sort_order, is_active FROM horeca_zones WHERE company_id=? AND is_active=1 ORDER BY sort_order ASC, id ASC",
+            (cid,),
+        )
+        for z in zones:
+            z["is_active"] = bool(z.get("is_active", 1))
+
+        tables = _rows(
+            conn,
+            """
+            SELECT t.id, t.zone_id, COALESCE(z.name, '') AS zone_name,
+                   t.code, t.name, t.capacity, t.pos_x, t.pos_y, t.status
+            FROM horeca_tables t
+            LEFT JOIN horeca_zones z ON z.id = t.zone_id
+            WHERE t.company_id = ?
+            ORDER BY t.zone_id ASC, t.id ASC
+            """,
+            (cid,),
+        )
+        for t in tables:
+            active_ord = _one(
+                conn,
+                """
+                SELECT id, order_no, grand_total, waiter_name, guest_count, created_at
+                FROM horeca_orders
+                WHERE company_id = ? AND table_id = ? AND status IN ('OPEN', 'BILL_REQUESTED')
+                ORDER BY id DESC LIMIT 1
+                """,
+                (cid, t["id"]),
+            )
+            if active_ord:
+                cnt_row = _one(
+                    conn,
+                    "SELECT COUNT(*) AS c FROM horeca_order_items WHERE order_id=? AND kds_status!='CANCELLED'",
+                    (active_ord["id"],),
+                )
+                t["active_order_id"] = active_ord["id"]
+                t["active_order_no"] = active_ord["order_no"]
+                t["active_total"] = _f(active_ord.get("grand_total"))
+                t["waiter_name"] = active_ord.get("waiter_name") or None
+                t["active_item_count"] = _i((cnt_row or {}).get("c"), 0)
+                t["guest_count"] = _i(active_ord.get("guest_count"), 1)
+                t["opened_at"] = active_ord.get("created_at")
+            else:
+                t["active_order_id"] = None
+                t["active_order_no"] = None
+                t["active_total"] = 0.0
+                t["waiter_name"] = None
+                t["active_item_count"] = 0
+                t["guest_count"] = 0
+                t["opened_at"] = None
+        return True, {"zones": zones, "tables": tables}
+
+    if cmd == "list_horeca_menu_products":
+        rows = _rows(
+            conn,
+            """
+            SELECT s.id AS product_id, s.code, s.name, COALESCE(s.category, 'Genel') AS category,
+                   CAST(s.sale_price AS REAL) AS sale_price, CAST(s.vat_rate AS REAL) AS vat_rate,
+                   COALESCE(s.image_url, '') AS image_url,
+                   m.station_id, COALESCE(st.name, '') AS station_name,
+                   COALESCE(m.prep_time_min, 10) AS prep_time_min,
+                   COALESCE(m.modifiers_json, '[]') AS modifiers_json,
+                   COALESCE(m.is_available_online, 1) AS is_available_online
+            FROM stocks s
+            LEFT JOIN horeca_product_meta m ON m.product_id = s.id
+            LEFT JOIN horeca_kitchen_stations st ON st.id = m.station_id
+            WHERE s.company_id = ? AND COALESCE(s.is_active, 1) = 1
+            ORDER BY s.category ASC, s.name ASC
+            """,
+            (cid,),
+        )
+        for r in rows:
+            r["sale_price"] = _f(r.get("sale_price"))
+            r["vat_rate"] = _f(r.get("vat_rate") or 10)
+            r["is_available_online"] = bool(r.get("is_available_online", 1))
+        return True, rows
+
+    if cmd == "list_horeca_active_orders":
+        ords = _rows(
+            conn,
+            "SELECT * FROM horeca_orders WHERE company_id=? AND status IN ('OPEN','BILL_REQUESTED') ORDER BY id DESC LIMIT 100",
+            (cid,),
+        )
+        return True, [_build_order_dto(conn, o) for o in ords]
+
+    if cmd == "get_horeca_order_detail":
+        oid = _i(args.get("order_id") or args.get("orderId"))
+        row = _one(conn, "SELECT * FROM horeca_orders WHERE company_id=? AND id=?", (cid, oid))
+        return True, (_build_order_dto(conn, row) if row else None)
+
+    if cmd == "list_horeca_stations":
+        rows = _rows(
+            conn,
+            "SELECT * FROM horeca_kitchen_stations WHERE company_id=? ORDER BY id ASC",
+            (cid,),
+        )
+        for r in rows:
+            r["is_active"] = bool(r.get("is_active", 1))
+        return True, rows
+
+    if cmd == "list_horeca_kds_queue":
+        station_id = args.get("station_id") or args.get("stationId")
+        include_served = bool(args.get("include_served") or args.get("includeServed"))
+        statuses = "('NEW','PREPARING','READY','SERVED')" if include_served else "('NEW','PREPARING','READY')"
+        sql = f"""
+            SELECT i.*, o.order_no, o.order_type, o.waiter_name, o.created_at AS order_created_at,
+                   COALESCE(t.name, o.customer_name, o.order_type) AS table_or_channel,
+                   COALESCE(st.name, 'Genel Mutfak') AS station_name,
+                   COALESCE(st.warn_minutes, 10) AS warn_minutes,
+                   COALESCE(st.critical_minutes, 20) AS critical_minutes
+            FROM horeca_order_items i
+            JOIN horeca_orders o ON o.id = i.order_id
+            LEFT JOIN horeca_tables t ON t.id = o.table_id
+            LEFT JOIN horeca_kitchen_stations st ON st.id = i.station_id
+            WHERE o.company_id = ? AND o.status IN ('OPEN','BILL_REQUESTED') AND i.kds_status IN {statuses}
+        """
+        params = [cid]
+        if station_id:
+            sql += " AND i.station_id = ?"
+            params.append(_i(station_id))
+        sql += " ORDER BY o.id ASC, i.id ASC"
+        raw = _rows(conn, sql, tuple(params))
+
+        tickets = {}
+        for r in raw:
+            key = (r["order_id"], r.get("station_id") or 0)
+            elapsed = _elapsed_minutes(r.get("created_at") or r.get("order_created_at") or "")
+            warn_m = _i(r.get("warn_minutes"), 10)
+            crit_m = _i(r.get("critical_minutes"), 20)
+            level = "CRITICAL" if elapsed >= crit_m else ("WARN" if elapsed >= warn_m else "OK")
+            if key not in tickets:
+                tickets[key] = {
+                    "order_id": r["order_id"],
+                    "order_no": r["order_no"],
+                    "order_type": r["order_type"],
+                    "table_or_channel": r["table_or_channel"],
+                    "waiter_name": r.get("waiter_name") or "",
+                    "station_id": r.get("station_id"),
+                    "station_name": r["station_name"],
+                    "elapsed_minutes": elapsed,
+                    "alert_level": level,
+                    "created_at": r.get("order_created_at") or "",
+                    "items": [],
+                }
+            tickets[key]["elapsed_minutes"] = max(tickets[key]["elapsed_minutes"], elapsed)
+            tickets[key]["items"].append(
+                {
+                    "id": r["id"],
+                    "order_id": r["order_id"],
+                    "product_id": r.get("product_id"),
+                    "product_name": r.get("product_name") or "",
+                    "station_id": r.get("station_id"),
+                    "station_name": r["station_name"],
+                    "qty": _f(r.get("qty")),
+                    "unit_price": _f(r.get("unit_price")),
+                    "vat_rate": _f(r.get("vat_rate") or 10),
+                    "line_total": round(_f(r.get("qty")) * _f(r.get("unit_price")), 2),
+                    "modifiers_json": r.get("modifiers_json") or "[]",
+                    "note": r.get("note") or "",
+                    "kds_status": r.get("kds_status") or "NEW",
+                    "is_complimentary": bool(r.get("is_complimentary")),
+                    "cancel_reason": r.get("cancel_reason") or "",
+                    "cancelled_by": r.get("cancelled_by") or "",
+                    "created_at": r.get("created_at") or "",
+                    "ready_at": r.get("ready_at"),
+                }
+            )
+        return True, list(tickets.values())
+
+    if cmd == "get_horeca_kds_metrics":
+        pending = _one(
+            conn,
+            "SELECT COUNT(*) AS c FROM horeca_order_items i JOIN horeca_orders o ON o.id=i.order_id WHERE o.company_id=? AND o.status IN ('OPEN','BILL_REQUESTED') AND i.kds_status='NEW'",
+            (cid,),
+        )
+        preparing = _one(
+            conn,
+            "SELECT COUNT(*) AS c FROM horeca_order_items i JOIN horeca_orders o ON o.id=i.order_id WHERE o.company_id=? AND o.status IN ('OPEN','BILL_REQUESTED') AND i.kds_status='PREPARING'",
+            (cid,),
+        )
+        ready = _one(
+            conn,
+            "SELECT COUNT(*) AS c FROM horeca_order_items i JOIN horeca_orders o ON o.id=i.order_id WHERE o.company_id=? AND o.status IN ('OPEN','BILL_REQUESTED') AND i.kds_status='READY'",
+            (cid,),
+        )
+        return True, {
+            "pending_count": _i((pending or {}).get("c")),
+            "preparing_count": _i((preparing or {}).get("c")),
+            "ready_count": _i((ready or {}).get("c")),
+            "delayed_count": 0,
+            "avg_prep_minutes": 0.0,
+        }
+
+    if cmd == "list_horeca_couriers":
+        return True, _rows(conn, "SELECT * FROM horeca_couriers WHERE company_id=? ORDER BY id ASC", (cid,))
+
+    if cmd == "list_horeca_delivery_orders":
+        ords = _rows(
+            conn,
+            """
+            SELECT * FROM horeca_orders
+            WHERE company_id=? AND order_type IN ('DELIVERY','TAKEAWAY','YEMEKSEPETI','GETIR','TRENDYOL','MIGROS')
+            ORDER BY id DESC LIMIT 100
+            """,
+            (cid,),
+        )
+        return True, [_build_order_dto(conn, o) for o in ords]
+
+    if cmd == "list_horeca_delivery_logs":
+        oid = _i(args.get("order_id") or args.get("orderId"))
+        return True, _rows(conn, "SELECT * FROM horeca_delivery_logs WHERE order_id=? ORDER BY id DESC LIMIT 100", (oid,))
+
+    if cmd == "get_horeca_courier_settlement":
+        courier_id = _i(args.get("courier_id") or args.get("courierId"))
+        crow = _one(conn, "SELECT * FROM horeca_couriers WHERE company_id=? AND id=?", (cid, courier_id)) or {}
+        today_s = date.today().isoformat()
+        ords = _rows(
+            conn,
+            "SELECT * FROM horeca_orders WHERE company_id=? AND courier_id=? AND date(created_at)=?",
+            (cid, courier_id, today_s),
+        )
+        cash_t = sum(_f(o.get("grand_total")) for o in ords if o.get("payment_expectation") == "CASH")
+        card_t = sum(_f(o.get("grand_total")) for o in ords if o.get("payment_expectation") == "CARD")
+        online_t = sum(_f(o.get("grand_total")) for o in ords if o.get("payment_expectation") not in ("CASH", "CARD"))
+        return True, {
+            "courier_id": courier_id,
+            "courier_name": crow.get("name") or "",
+            "date": today_s,
+            "delivered_count": sum(1 for o in ords if o.get("delivery_status") == "DELIVERED"),
+            "returned_count": sum(1 for o in ords if o.get("delivery_status") == "RETURNED"),
+            "cash_total": round(cash_t, 2),
+            "card_total": round(card_t, 2),
+            "online_total": round(online_t, 2),
+            "grand_total": round(cash_t + card_t + online_t, 2),
+        }
+
+    if cmd == "lookup_horeca_caller_id":
+        phone = str(args.get("phone") or "").strip()
+        digits = "".join(ch for ch in phone if ch.isdigit())[-10:]
+        cust = None
+        if digits:
+            cust = _one(
+                conn,
+                "SELECT id, title, phone, address FROM customers WHERE company_id=? AND replace(replace(replace(phone,' ',''),'-',''),'+','') LIKE ? LIMIT 1",
+                (cid, f"%{digits}"),
+            )
+        return True, {
+            "phone": phone,
+            "found": cust is not None,
+            "customer_id": cust["id"] if cust else None,
+            "customer_name": cust["title"] if cust else "",
+            "delivery_address": cust["address"] if cust else "",
+            "last_order_no": None,
+            "last_order_total": 0.0,
+            "order_count": 0,
+        }
+
+    if cmd == "list_horeca_platform_configs":
+        rows = _rows(
+            conn,
+            "SELECT platform, restaurant_id, auto_accept, is_active, is_store_open, last_sync_at FROM horeca_platform_configs WHERE company_id=? ORDER BY platform ASC",
+            (cid,),
+        )
+        for r in rows:
+            r["has_credentials"] = True
+            r["auto_accept"] = bool(r.get("auto_accept"))
+            r["is_active"] = bool(r.get("is_active"))
+            r["is_store_open"] = bool(r.get("is_store_open", 1))
+        return True, rows
+
+    if cmd == "list_horeca_sku_maps":
+        rows = _rows(
+            conn,
+            """
+            SELECT m.*, COALESCE(s.name, '') AS local_product_name
+            FROM horeca_platform_sku_map m
+            LEFT JOIN stocks s ON s.id = m.local_product_id
+            WHERE m.company_id=?
+            ORDER BY m.id DESC
+            """,
+            (cid,),
+        )
+        for r in rows:
+            r["is_available"] = bool(r.get("is_available", 1))
+        return True, rows
+
+    if cmd == "list_horeca_webhook_logs":
+        return True, _rows(
+            conn,
+            "SELECT * FROM horeca_platform_webhook_logs WHERE company_id=? ORDER BY id DESC LIMIT 100",
+            (cid,),
+        )
+
+    if cmd == "list_horeca_printer_routes":
+        rows = _rows(
+            conn,
+            """
+            SELECT r.*, COALESCE(s.name, '') AS station_name
+            FROM horeca_printer_routes r
+            LEFT JOIN horeca_kitchen_stations s ON s.id = r.station_id
+            WHERE r.company_id=?
+            ORDER BY r.id ASC
+            """,
+            (cid,),
+        )
+        for r in rows:
+            r["auto_cut"] = bool(r.get("auto_cut", 1))
+            r["open_drawer"] = bool(r.get("open_drawer", 0))
+        return True, rows
+
+    if cmd == "list_horeca_print_queue":
+        return True, _rows(
+            conn,
+            "SELECT * FROM horeca_print_queue WHERE company_id=? ORDER BY id DESC LIMIT 100",
+            (cid,),
+        )
+
+    if cmd == "list_receipt_templates":
+        rows = _rows(conn, "SELECT * FROM receipt_templates WHERE company_id=? ORDER BY id ASC", (cid,))
+        for r in rows:
+            r["auto_cut"] = bool(r.get("auto_cut", 1))
+            r["open_drawer"] = bool(r.get("open_drawer", 0))
+            r["is_default"] = bool(r.get("is_default", 0))
+        return True, rows
+
+    if cmd == "get_horeca_owner_dashboard":
+        today_s = date.today().isoformat()
+        closed_today = _rows(
+            conn,
+            "SELECT * FROM horeca_orders WHERE company_id=? AND status='CLOSED' AND date(COALESCE(closed_at, created_at))=?",
+            (cid, today_s),
+        )
+        open_ords = _rows(
+            conn,
+            "SELECT * FROM horeca_orders WHERE company_id=? AND status IN ('OPEN','BILL_REQUESTED')",
+            (cid,),
+        )
+        total_tables_row = _one(conn, "SELECT COUNT(*) AS c FROM horeca_tables WHERE company_id=?", (cid,))
+        occ_tables_row = _one(conn, "SELECT COUNT(*) AS c FROM horeca_tables WHERE company_id=? AND status!='EMPTY'", (cid,))
+        pq_row = _one(conn, "SELECT COUNT(*) AS c FROM horeca_print_queue WHERE company_id=? AND status!='SENT'", (cid,))
+
+        daily_rev = round(sum(_f(o.get("grand_total")) for o in closed_today), 2)
+        open_risk = round(sum(_f(o.get("grand_total")) for o in open_ords), 2)
+
+        # Channel breakdown
+        ch_map = {}
+        for o in closed_today:
+            ch = o.get("order_type") or "DINE_IN"
+            ch_map.setdefault(ch, {"channel": ch, "order_count": 0, "revenue": 0.0})
+            ch_map[ch]["order_count"] += 1
+            ch_map[ch]["revenue"] = round(ch_map[ch]["revenue"] + _f(o.get("grand_total")), 2)
+
+        # Hourly breakdown
+        hr_map = {}
+        for o in closed_today:
+            ts = o.get("closed_at") or o.get("created_at") or ""
+            hr = f"{ts[11:13]}:00" if len(ts) >= 13 else "00:00"
+            hr_map.setdefault(hr, {"hour": hr, "order_count": 0, "revenue": 0.0})
+            hr_map[hr]["order_count"] += 1
+            hr_map[hr]["revenue"] = round(hr_map[hr]["revenue"] + _f(o.get("grand_total")), 2)
+
+        # Payments today
+        pays = _rows(
+            conn,
+            "SELECT method, SUM(CAST(amount AS REAL)) AS total FROM horeca_payments WHERE company_id=? AND date(created_at)=? GROUP BY method",
+            (cid, today_s),
+        )
+        pay_map = {p["method"]: _f(p["total"]) for p in pays}
+
+        # Anomalies (cancellations & complimentary today)
+        anoms = _rows(
+            conn,
+            """
+            SELECT i.created_at, o.order_no, COALESCE(t.name, o.order_type) AS table_name,
+                   i.product_name, i.kds_status, i.is_complimentary,
+                   i.cancelled_by, i.cancel_reason,
+                   CAST(i.qty AS REAL) * CAST(i.unit_price AS REAL) AS amount
+            FROM horeca_order_items i
+            JOIN horeca_orders o ON o.id = i.order_id
+            LEFT JOIN horeca_tables t ON t.id = o.table_id
+            WHERE o.company_id=? AND date(i.created_at)=?
+              AND (i.kds_status='CANCELLED' OR i.is_complimentary=1)
+            ORDER BY i.id DESC LIMIT 50
+            """,
+            (cid, today_s),
+        )
+        anomaly_list = []
+        cancel_cnt = 0
+        comp_cnt = 0
+        anom_total = 0.0
+        for a in anoms:
+            is_cancel = a.get("kds_status") == "CANCELLED"
+            if is_cancel:
+                cancel_cnt += 1
+            else:
+                comp_cnt += 1
+            amt = round(_f(a.get("amount")), 2)
+            anom_total = round(anom_total + amt, 2)
+            anomaly_list.append(
+                {
+                    "created_at": a.get("created_at") or "",
+                    "order_no": a.get("order_no") or "",
+                    "table_name": a.get("table_name") or "",
+                    "kind": "IPTAL" if is_cancel else "IKRAM",
+                    "product_name": a.get("product_name") or "",
+                    "actor": a.get("cancelled_by") or "Personel",
+                    "reason": a.get("cancel_reason") or ("İkram" if not is_cancel else ""),
+                    "amount": amt,
+                }
+            )
+
+        return True, {
+            "date": today_s,
+            "daily_revenue": daily_rev,
+            "daily_cost_total": 0.0,
+            "daily_gross_profit": daily_rev,
+            "profit_margin_pct": 100.0 if daily_rev > 0 else 0.0,
+            "closed_order_count": len(closed_today),
+            "open_table_risk_total": open_risk,
+            "occupied_table_count": _i((occ_tables_row or {}).get("c")),
+            "total_table_count": _i((total_tables_row or {}).get("c")),
+            "avg_kitchen_prep_minutes": 0.0,
+            "cash_total": round(pay_map.get("CASH", 0.0), 2),
+            "card_total": round(pay_map.get("CARD", 0.0), 2),
+            "online_total": round(pay_map.get("ONLINE_PLATFORM", 0.0), 2),
+            "meal_card_total": round(pay_map.get("MEAL_CARD", 0.0), 2),
+            "cancel_count": cancel_cnt,
+            "complimentary_count": comp_cnt,
+            "cancel_and_comp_total": anom_total,
+            "pending_print_queue": _i((pq_row or {}).get("c")),
+            "channel_breakdown": list(ch_map.values()),
+            "hourly_sales": sorted(hr_map.values(), key=lambda x: x["hour"]),
+            "anomalies": anomaly_list,
+        }
+
+    return False, None

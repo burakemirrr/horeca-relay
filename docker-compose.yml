@@ -37,7 +37,7 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "127.0.0.1:${RELAY_PORT:-5053}:8000"
+      - "127.0.0.1:${RELAY_PORT:-5052}:8000"
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-change-me-in-portainer-to-a-long-random-secret}
       DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
@@ -49,7 +49,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-skywolf_horeca}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skywolf_horeca_strong_pass_change_me}
       REDIS_URL: redis://redis:6379/0
-      SKYWOLF_LICENSE_API_URL: ${SKYWOLF_LICENSE_API_URL:-https://api.skywolfecosystem.com}
+      SKYWOLF_LICENSE_API_URL: ${SKYWOLF_LICENSE_API_URL:-https://skywolfecosystem.com}
       SKYWOLF_APP_CODE: ${SKYWOLF_APP_CODE:-skywolf-horeca}
       RELAY_APP_VERSION: ${RELAY_APP_VERSION:-1.0.1}
       RELAY_REQUIRE_LICENSE: ${RELAY_REQUIRE_LICENSE:-true}

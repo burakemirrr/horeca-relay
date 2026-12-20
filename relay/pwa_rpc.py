@@ -17,18 +17,20 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
+from .horeca_rpc import handle_horeca_read_command
 from .models import RelayDevice, RelayOperation, RelayTenant
 from .views import _auth_client, _client_ip, _json_body, is_host_outdated
 
 _PH = PasswordHasher()
 
 ALL_MODULES = [
-    "STOK", "DEPO", "CARI", "FATURA", "FINANS", "FINANSAL_TAKIP",
+    "HORECA", "STOK", "DEPO", "CARI", "FATURA", "FINANS", "FINANSAL_TAKIP",
     "MUHASEBE", "RAPORLAMA", "URETIM", "BAKIM", "POS", "EBELGE",
     "QR_BARKOD", "KURUMSAL", "SABLON", "DEVIR", "SISTEM", "SATIS",
 ]
 
 ALL_PERMISSIONS = [
+    "HORECA.READ", "HORECA.WRITE", "HORECA.KDS", "HORECA.OWNER",
     "STOK.READ", "STOK.WRITE", "DEPO.READ", "DEPO.WRITE",
     "CARI.READ", "CARI.WRITE", "FATURA.READ", "FATURA.WRITE",
     "FINANS.READ", "FINANS.WRITE", "MUHASEBE.READ", "MUHASEBE.WRITE",
@@ -95,16 +97,17 @@ def _safe_rows(conn, sql: str, params=()):
 
 
 def _license_dto(tenant: RelayTenant | None = None):
+    app_code = getattr(settings, "SKYWOLF_APP_CODE", "skywolf-horeca")
     return {
         "valid": True,
         "code": "ACTIVE",
-        "message": "Bulut Relay üzerinden aktif lisans.",
+        "message": "Bulut Relay üzerinden aktif HORECA lisansı.",
         "license_key": "",
         "hwid": tenant.hwid if tenant else "WEB-PWA",
-        "app_code": "skywolf-majorshell",
+        "app_code": app_code,
         "api_base_url": settings.SKYWOLF_LICENSE_API_URL,
-        "product_page_url": f"{settings.SKYWOLF_LICENSE_API_URL}/products/skywolf-majorshell/",
-        "package_name": "Bulut ERP",
+        "product_page_url": f"{settings.SKYWOLF_LICENSE_API_URL}/products/{app_code}/",
+        "package_name": "SKYWOLF HORECA Bulut",
         "expires_at": None,
         "is_trial": False,
         "modular": False,
@@ -113,6 +116,7 @@ def _license_dto(tenant: RelayTenant | None = None):
         "offline": False,
         "last_checked_at": None,
         "ai_enabled": False,
+        "horeca_enabled": True,
     }
 
 
@@ -358,7 +362,7 @@ def pwa_rpc_view(request):
                 "ok": True,
                 "data": {
                     "role": "CLIENT" if t else "OFF",
-                    "relay_url": "https://erp.kepenal.win",
+                    "relay_url": "https://horeca.skywolfecosystem.com",
                     "business_code": t.business_code if t else "",
                     "pin_code": "",
                     "company_name": t.company_name if t else "",
@@ -398,6 +402,26 @@ def pwa_rpc_view(request):
         return JsonResponse({"ok": False, "error": "Ana bilgisayar veritabanı henüz buluta yüklenmedi."}, status=404)
 
     try:
+        # ---- HORECA PIN QUICK SWITCH ----
+        if cmd == "switch_user_by_pin":
+            pin_val = str(args.get("pin") or args.get("pin_code") or "").strip()
+            if not pin_val:
+                return JsonResponse({"ok": False, "error": "PIN kodu boş olamaz."}, status=400)
+            row = conn.execute(
+                "SELECT * FROM users WHERE company_id=? AND is_active=1 AND pin_code=? LIMIT 1",
+                (cid, pin_val),
+            ).fetchone()
+            if not row:
+                return JsonResponse({"ok": False, "error": "Geçersiz personel PIN kodu."}, status=401)
+            sess_user = _session_user_from_row(conn, row, tenant.company_name)
+            cache.set(f"pwa_user:{device.client_token}", sess_user, timeout=86400 * 7)
+            return JsonResponse({"ok": True, "data": sess_user})
+
+        # ---- HORECA / RESTORAN READ COMMANDS ----
+        handled_horeca, horeca_data = handle_horeca_read_command(conn, cmd, args, cid)
+        if handled_horeca:
+            return JsonResponse({"ok": True, "data": horeca_data})
+
         # ---- DASHBOARD ----
         if cmd == "get_dashboard_snapshot":
             month_prefix = date.today().strftime("%Y-%m")
