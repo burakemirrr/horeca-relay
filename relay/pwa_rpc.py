@@ -17,7 +17,12 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from .horeca_rpc import handle_horeca_read_command
+from .horeca_rpc import (
+    HORECA_ORDER_MUTATION_COMMANDS,
+    find_open_table_order_dto,
+    handle_horeca_read_command,
+    resolve_order_dto_after_mutation,
+)
 from .models import RelayDevice, RelayOperation, RelayTenant
 from .views import _auth_client, _client_ip, _json_body, is_host_outdated
 
@@ -416,6 +421,14 @@ def pwa_rpc_view(request):
             sess_user = _session_user_from_row(conn, row, tenant.company_name)
             cache.set(f"pwa_user:{device.client_token}", sess_user, timeout=86400 * 7)
             return JsonResponse({"ok": True, "data": sess_user})
+
+        # ---- HORECA OPEN EXISTING TABLE ORDER IMMEDIATELY (NO QUEUE NEEDED) ----
+        if cmd == "open_or_get_table_order":
+            tid = int(args.get("tableId") or args.get("table_id") or 0)
+            if tid > 0:
+                existing_dto = find_open_table_order_dto(conn, cid, tid)
+                if existing_dto:
+                    return JsonResponse({"ok": True, "data": existing_dto})
 
         # ---- HORECA / RESTORAN READ COMMANDS ----
         handled_horeca, horeca_data = handle_horeca_read_command(conn, cmd, args, cid)
@@ -1067,6 +1080,23 @@ def pwa_rpc_view(request):
             res = _queue_op(device, op_id, cmd, args, user_name)
             if res.get("status") == "REJECTED":
                 return JsonResponse({"ok": False, "error": res.get("error") or "İşlem reddedildi."}, status=400)
+            # For HORECA order mutations, re-open the refreshed snapshot and return the real HorecaOrderDto
+            if cmd in HORECA_ORDER_MUTATION_COMMANDS:
+                tenant.refresh_from_db()
+                fresh_conn = _open_ro(tenant)
+                if fresh_conn is not None:
+                    try:
+                        dto = resolve_order_dto_after_mutation(fresh_conn, cmd, args, cid)
+                        if dto is not None:
+                            return JsonResponse({"ok": True, "data": dto})
+                    finally:
+                        fresh_conn.close()
+                # Host offline or snapshot still syncing: return error if opening new order so UI doesn't crash on undefined.items
+                if not res.get("host_online"):
+                    return JsonResponse(
+                        {"ok": False, "error": "Ana cihaz çevrimdışı — işleminiz kuyruğa alındı, Ana PC çevrimiçi olunca yansıyacaktır."},
+                        status=202,
+                    )
             return JsonResponse({"ok": True, "data": res})
 
         # ---- GRACEFUL FALLBACK FOR OTHER LIST / READ COMMANDS ----

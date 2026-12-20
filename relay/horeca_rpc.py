@@ -1,8 +1,7 @@
 """
-SKYWOLF HORECA — Bulut Relay PWA RPC Okuma Katmani
+SKYWOLF HORECA — Bulut Relay PWA RPC Okuma & Mutasyon DTO Katmani
 Ana PC'nin yukledigi SQLite snapshot uzerinden tum HORECA ekranlarinin
-(Salon/Masa, KDS, Kurye, Yemeksepeti/Getir, Patron Canli Ekrani, Yazici Rotalari)
-canli okuma komutlarini servis eder.
+canli okuma ve mutasyon sonrasi DTO yanitlarini (src/types/erp.ts ile %100 uyumlu) uretir.
 """
 
 import json
@@ -21,6 +20,19 @@ def _i(v, default: int = 0) -> int:
         return int(v)
     except Exception:
         return default
+
+
+def _parse_str_list(raw) -> list:
+    if isinstance(raw, list):
+        return [str(x) for x in raw]
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                return [str(x) for x in parsed]
+        except Exception:
+            pass
+    return []
 
 
 def _rows(conn, sql: str, params=()):
@@ -44,7 +56,7 @@ def _one(conn, sql: str, params=()):
         return None
 
 
-def _build_order_dto(conn, order_row: dict) -> dict:
+def build_order_dto(conn, order_row: dict) -> dict:
     oid = order_row["id"]
     items = _rows(
         conn,
@@ -75,12 +87,13 @@ def _build_order_dto(conn, order_row: dict) -> dict:
                 "unit_price": unit_price,
                 "vat_rate": _f(it.get("vat_rate") or 10),
                 "line_total": line_total,
-                "modifiers_json": it.get("modifiers_json") or "[]",
+                "modifiers": _parse_str_list(it.get("modifiers_json")),
                 "note": it.get("note") or "",
                 "kds_status": it.get("kds_status") or "NEW",
                 "is_complimentary": is_comp,
                 "cancel_reason": it.get("cancel_reason") or "",
                 "cancelled_by": it.get("cancelled_by") or "",
+                "printed_to_kitchen": bool(it.get("printed_to_kitchen")),
                 "created_at": it.get("created_at") or "",
                 "ready_at": it.get("ready_at"),
             }
@@ -155,6 +168,59 @@ def _build_order_dto(conn, order_row: dict) -> dict:
     }
 
 
+def find_open_table_order_dto(conn, cid: int, table_id: int):
+    row = _one(
+        conn,
+        "SELECT * FROM horeca_orders WHERE company_id=? AND table_id=? AND status IN ('OPEN','BILL_REQUESTED') ORDER BY id DESC LIMIT 1",
+        (cid, table_id),
+    )
+    return build_order_dto(conn, row) if row else None
+
+
+HORECA_ORDER_MUTATION_COMMANDS = {
+    "open_or_get_table_order",
+    "create_horeca_order",
+    "add_horeca_order_items",
+    "cancel_horeca_order_item",
+    "toggle_horeca_item_complimentary",
+    "update_horeca_item_note",
+    "update_horeca_order_charges",
+    "update_horeca_order_guest_count",
+    "request_horeca_bill",
+    "add_horeca_payment",
+}
+
+
+def resolve_order_dto_after_mutation(conn, cmd: str, args: dict, cid: int):
+    """After a mutating HORECA order command is applied on Ana PC, fetch the fresh HorecaOrderDto from the updated snapshot."""
+    req = args.get("req") if isinstance(args.get("req"), dict) else args
+    if cmd == "open_or_get_table_order":
+        tid = _i(args.get("tableId") or args.get("table_id") or req.get("table_id"))
+        if tid > 0:
+            dto = find_open_table_order_dto(conn, cid, tid)
+            if dto:
+                return dto
+    elif cmd == "create_horeca_order":
+        row = _one(conn, "SELECT * FROM horeca_orders WHERE company_id=? ORDER BY id DESC LIMIT 1", (cid,))
+        if row:
+            return build_order_dto(conn, row)
+    elif cmd in ("cancel_horeca_order_item", "toggle_horeca_item_complimentary", "update_horeca_item_note"):
+        item_id = _i(args.get("itemId") or args.get("item_id") or req.get("item_id"))
+        if item_id > 0:
+            irow = _one(conn, "SELECT order_id FROM horeca_order_items WHERE id=?", (item_id,))
+            if irow:
+                orow = _one(conn, "SELECT * FROM horeca_orders WHERE company_id=? AND id=?", (cid, irow["order_id"]))
+                if orow:
+                    return build_order_dto(conn, orow)
+    else:
+        oid = _i(args.get("orderId") or args.get("order_id") or req.get("order_id"))
+        if oid > 0:
+            orow = _one(conn, "SELECT * FROM horeca_orders WHERE company_id=? AND id=?", (cid, oid))
+            if orow:
+                return build_order_dto(conn, orow)
+    return None
+
+
 def _elapsed_minutes(ts_str: str) -> int:
     if not ts_str:
         return 0
@@ -214,7 +280,7 @@ def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
                 t["active_order_no"] = active_ord["order_no"]
                 t["active_total"] = _f(active_ord.get("grand_total"))
                 t["waiter_name"] = active_ord.get("waiter_name") or None
-                t["active_item_count"] = _i((cnt_row or {}).get("c"), 0)
+                t["item_count"] = _i((cnt_row or {}).get("c"), 0)
                 t["guest_count"] = _i(active_ord.get("guest_count"), 1)
                 t["opened_at"] = active_ord.get("created_at")
             else:
@@ -222,7 +288,7 @@ def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
                 t["active_order_no"] = None
                 t["active_total"] = 0.0
                 t["waiter_name"] = None
-                t["active_item_count"] = 0
+                t["item_count"] = 0
                 t["guest_count"] = 0
                 t["opened_at"] = None
         return True, {"zones": zones, "tables": tables}
@@ -232,6 +298,7 @@ def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
             conn,
             """
             SELECT s.id AS product_id, s.code, s.name, COALESCE(s.category, 'Genel') AS category,
+                   COALESCE(s.unit, 'ADET') AS unit,
                    CAST(s.sale_price AS REAL) AS sale_price, CAST(s.vat_rate AS REAL) AS vat_rate,
                    COALESCE(s.image_url, '') AS image_url,
                    m.station_id, COALESCE(st.name, '') AS station_name,
@@ -246,11 +313,26 @@ def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
             """,
             (cid,),
         )
+        out = []
         for r in rows:
-            r["sale_price"] = _f(r.get("sale_price"))
-            r["vat_rate"] = _f(r.get("vat_rate") or 10)
-            r["is_available_online"] = bool(r.get("is_available_online", 1))
-        return True, rows
+            out.append(
+                {
+                    "product_id": r["product_id"],
+                    "code": r.get("code") or "",
+                    "name": r.get("name") or "",
+                    "category": r.get("category") or "Genel",
+                    "unit": r.get("unit") or "ADET",
+                    "sale_price": _f(r.get("sale_price")),
+                    "vat_rate": _f(r.get("vat_rate") or 10),
+                    "station_id": r.get("station_id"),
+                    "station_name": r.get("station_name") or "",
+                    "prep_time_min": _i(r.get("prep_time_min"), 10),
+                    "modifiers": _parse_str_list(r.get("modifiers_json")),
+                    "is_available_online": bool(r.get("is_available_online", 1)),
+                    "image_url": r.get("image_url") or "",
+                }
+            )
+        return True, out
 
     if cmd == "list_horeca_active_orders":
         ords = _rows(
@@ -258,12 +340,12 @@ def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
             "SELECT * FROM horeca_orders WHERE company_id=? AND status IN ('OPEN','BILL_REQUESTED') ORDER BY id DESC LIMIT 100",
             (cid,),
         )
-        return True, [_build_order_dto(conn, o) for o in ords]
+        return True, [build_order_dto(conn, o) for o in ords]
 
     if cmd == "get_horeca_order_detail":
         oid = _i(args.get("order_id") or args.get("orderId"))
         row = _one(conn, "SELECT * FROM horeca_orders WHERE company_id=? AND id=?", (cid, oid))
-        return True, (_build_order_dto(conn, row) if row else None)
+        return True, (build_order_dto(conn, row) if row else None)
 
     if cmd == "list_horeca_stations":
         rows = _rows(
@@ -280,8 +362,9 @@ def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
         include_served = bool(args.get("include_served") or args.get("includeServed"))
         statuses = "('NEW','PREPARING','READY','SERVED')" if include_served else "('NEW','PREPARING','READY')"
         sql = f"""
-            SELECT i.*, o.order_no, o.order_type, o.waiter_name, o.created_at AS order_created_at,
-                   COALESCE(t.name, o.customer_name, o.order_type) AS table_or_channel,
+            SELECT i.*, o.order_no, o.order_type, o.waiter_name, o.customer_name, o.note AS order_note,
+                   o.created_at AS order_created_at,
+                   COALESCE(t.name, o.customer_name, o.order_type) AS table_name,
                    COALESCE(st.name, 'Genel Mutfak') AS station_name,
                    COALESCE(st.warn_minutes, 10) AS warn_minutes,
                    COALESCE(st.critical_minutes, 20) AS critical_minutes
@@ -300,44 +383,40 @@ def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
 
         tickets = {}
         for r in raw:
-            key = (r["order_id"], r.get("station_id") or 0)
+            key = r["order_id"]
             elapsed = _elapsed_minutes(r.get("created_at") or r.get("order_created_at") or "")
             warn_m = _i(r.get("warn_minutes"), 10)
             crit_m = _i(r.get("critical_minutes"), 20)
-            level = "CRITICAL" if elapsed >= crit_m else ("WARN" if elapsed >= warn_m else "OK")
+            level = "RED" if elapsed >= crit_m else ("YELLOW" if elapsed >= warn_m else "GREEN")
             if key not in tickets:
                 tickets[key] = {
                     "order_id": r["order_id"],
                     "order_no": r["order_no"],
                     "order_type": r["order_type"],
-                    "table_or_channel": r["table_or_channel"],
+                    "table_name": r["table_name"],
                     "waiter_name": r.get("waiter_name") or "",
-                    "station_id": r.get("station_id"),
-                    "station_name": r["station_name"],
-                    "elapsed_minutes": elapsed,
-                    "alert_level": level,
+                    "customer_name": r.get("customer_name") or "",
+                    "order_note": r.get("order_note") or "",
                     "created_at": r.get("order_created_at") or "",
+                    "elapsed_minutes": elapsed,
+                    "warn_minutes": warn_m,
+                    "critical_minutes": crit_m,
+                    "alert_level": level,
                     "items": [],
                 }
             tickets[key]["elapsed_minutes"] = max(tickets[key]["elapsed_minutes"], elapsed)
             tickets[key]["items"].append(
                 {
-                    "id": r["id"],
-                    "order_id": r["order_id"],
-                    "product_id": r.get("product_id"),
+                    "item_id": r["id"],
                     "product_name": r.get("product_name") or "",
+                    "qty": _f(r.get("qty")),
                     "station_id": r.get("station_id"),
                     "station_name": r["station_name"],
-                    "qty": _f(r.get("qty")),
-                    "unit_price": _f(r.get("unit_price")),
-                    "vat_rate": _f(r.get("vat_rate") or 10),
-                    "line_total": round(_f(r.get("qty")) * _f(r.get("unit_price")), 2),
-                    "modifiers_json": r.get("modifiers_json") or "[]",
+                    "modifiers": _parse_str_list(r.get("modifiers_json")),
                     "note": r.get("note") or "",
                     "kds_status": r.get("kds_status") or "NEW",
                     "is_complimentary": bool(r.get("is_complimentary")),
-                    "cancel_reason": r.get("cancel_reason") or "",
-                    "cancelled_by": r.get("cancelled_by") or "",
+                    "elapsed_minutes": elapsed,
                     "created_at": r.get("created_at") or "",
                     "ready_at": r.get("ready_at"),
                 }
@@ -360,12 +439,18 @@ def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
             "SELECT COUNT(*) AS c FROM horeca_order_items i JOIN horeca_orders o ON o.id=i.order_id WHERE o.company_id=? AND o.status IN ('OPEN','BILL_REQUESTED') AND i.kds_status='READY'",
             (cid,),
         )
+        active_t = _one(
+            conn,
+            "SELECT COUNT(DISTINCT o.id) AS c FROM horeca_order_items i JOIN horeca_orders o ON o.id=i.order_id WHERE o.company_id=? AND o.status IN ('OPEN','BILL_REQUESTED') AND i.kds_status IN ('NEW','PREPARING','READY')",
+            (cid,),
+        )
         return True, {
-            "pending_count": _i((pending or {}).get("c")),
-            "preparing_count": _i((preparing or {}).get("c")),
-            "ready_count": _i((ready or {}).get("c")),
-            "delayed_count": 0,
-            "avg_prep_minutes": 0.0,
+            "active_ticket_count": _i((active_t or {}).get("c")),
+            "new_items_count": _i((pending or {}).get("c")),
+            "preparing_items_count": _i((preparing or {}).get("c")),
+            "ready_items_count": _i((ready or {}).get("c")),
+            "delayed_tickets_count": 0,
+            "avg_prep_minutes_today": 0.0,
         }
 
     if cmd == "list_horeca_couriers":
@@ -381,7 +466,7 @@ def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
             """,
             (cid,),
         )
-        return True, [_build_order_dto(conn, o) for o in ords]
+        return True, [build_order_dto(conn, o) for o in ords]
 
     if cmd == "list_horeca_delivery_logs":
         oid = _i(args.get("order_id") or args.get("orderId"))
@@ -519,24 +604,25 @@ def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
         daily_rev = round(sum(_f(o.get("grand_total")) for o in closed_today), 2)
         open_risk = round(sum(_f(o.get("grand_total")) for o in open_ords), 2)
 
-        # Channel breakdown
         ch_map = {}
         for o in closed_today:
             ch = o.get("order_type") or "DINE_IN"
-            ch_map.setdefault(ch, {"channel": ch, "order_count": 0, "revenue": 0.0})
+            ch_map.setdefault(ch, {"channel": ch, "order_count": 0, "revenue": 0.0, "total_amount": 0.0})
             ch_map[ch]["order_count"] += 1
-            ch_map[ch]["revenue"] = round(ch_map[ch]["revenue"] + _f(o.get("grand_total")), 2)
+            new_rev = round(ch_map[ch]["revenue"] + _f(o.get("grand_total")), 2)
+            ch_map[ch]["revenue"] = new_rev
+            ch_map[ch]["total_amount"] = new_rev
 
-        # Hourly breakdown
         hr_map = {}
         for o in closed_today:
             ts = o.get("closed_at") or o.get("created_at") or ""
             hr = f"{ts[11:13]}:00" if len(ts) >= 13 else "00:00"
-            hr_map.setdefault(hr, {"hour": hr, "order_count": 0, "revenue": 0.0})
+            hr_map.setdefault(hr, {"hour": hr, "order_count": 0, "revenue": 0.0, "total_amount": 0.0})
             hr_map[hr]["order_count"] += 1
-            hr_map[hr]["revenue"] = round(hr_map[hr]["revenue"] + _f(o.get("grand_total")), 2)
+            new_rev = round(hr_map[hr]["revenue"] + _f(o.get("grand_total")), 2)
+            hr_map[hr]["revenue"] = new_rev
+            hr_map[hr]["total_amount"] = new_rev
 
-        # Payments today
         pays = _rows(
             conn,
             "SELECT method, SUM(CAST(amount AS REAL)) AS total FROM horeca_payments WHERE company_id=? AND date(created_at)=? GROUP BY method",
@@ -544,7 +630,6 @@ def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
         )
         pay_map = {p["method"]: _f(p["total"]) for p in pays}
 
-        # Anomalies (cancellations & complimentary today)
         anoms = _rows(
             conn,
             """
