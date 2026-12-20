@@ -2,9 +2,9 @@ from django.contrib import admin
 
 from .models import RelayDevice, RelayOperation, RelayTenant
 
-admin.site.site_header = "SKYWOLF MAJORSHELL — Relay Yönetimi"
-admin.site.site_title = "MajorShell Relay"
-admin.site.index_title = "Bulut Relay Kontrol Paneli"
+admin.site.site_header = "SKYWOLF HORECA — Relay Yönetimi"
+admin.site.site_title = "SKYWOLF HORECA Relay"
+admin.site.index_title = "HORECA Bulut Relay Kontrol Paneli"
 
 
 @admin.register(RelayTenant)
