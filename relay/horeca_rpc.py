@@ -457,15 +457,30 @@ def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
         return True, _rows(conn, "SELECT * FROM horeca_couriers WHERE company_id=? ORDER BY id ASC", (cid,))
 
     if cmd == "list_horeca_delivery_orders":
-        ords = _rows(
-            conn,
-            """
-            SELECT * FROM horeca_orders
-            WHERE company_id=? AND order_type IN ('DELIVERY','TAKEAWAY','YEMEKSEPETI','GETIR','TRENDYOL','MIGROS')
-            ORDER BY id DESC LIMIT 100
-            """,
-            (cid,),
-        )
+        include_delivered = bool(args.get("include_delivered") or args.get("includeDelivered"))
+        if include_delivered:
+            ords = _rows(
+                conn,
+                """
+                SELECT * FROM horeca_orders
+                WHERE company_id=? AND order_type IN ('DELIVERY','TAKEAWAY','YEMEKSEPETI','GETIR','TRENDYOL','MIGROS')
+                ORDER BY id DESC LIMIT 100
+                """,
+                (cid,),
+            )
+        else:
+            ords = _rows(
+                conn,
+                """
+                SELECT * FROM horeca_orders
+                WHERE company_id=?
+                  AND order_type IN ('DELIVERY','TAKEAWAY','YEMEKSEPETI','GETIR','TRENDYOL','MIGROS')
+                  AND status NOT IN ('CANCELLED')
+                  AND delivery_status NOT IN ('DELIVERED','RETURNED')
+                ORDER BY id DESC LIMIT 100
+                """,
+                (cid,),
+            )
         return True, [build_order_dto(conn, o) for o in ords]
 
     if cmd == "list_horeca_delivery_logs":
@@ -473,62 +488,99 @@ def handle_horeca_read_command(conn, cmd: str, args: dict, cid: int):
         return True, _rows(conn, "SELECT * FROM horeca_delivery_logs WHERE order_id=? ORDER BY id DESC LIMIT 100", (oid,))
 
     if cmd == "get_horeca_courier_settlement":
-        courier_id = _i(args.get("courier_id") or args.get("courierId"))
-        crow = _one(conn, "SELECT * FROM horeca_couriers WHERE company_id=? AND id=?", (cid, courier_id)) or {}
         today_s = date.today().isoformat()
-        ords = _rows(
-            conn,
-            "SELECT * FROM horeca_orders WHERE company_id=? AND courier_id=? AND date(created_at)=?",
-            (cid, courier_id, today_s),
-        )
-        cash_t = sum(_f(o.get("grand_total")) for o in ords if o.get("payment_expectation") == "CASH")
-        card_t = sum(_f(o.get("grand_total")) for o in ords if o.get("payment_expectation") == "CARD")
-        online_t = sum(_f(o.get("grand_total")) for o in ords if o.get("payment_expectation") not in ("CASH", "CARD"))
-        return True, {
-            "courier_id": courier_id,
-            "courier_name": crow.get("name") or "",
-            "date": today_s,
-            "delivered_count": sum(1 for o in ords if o.get("delivery_status") == "DELIVERED"),
-            "returned_count": sum(1 for o in ords if o.get("delivery_status") == "RETURNED"),
-            "cash_total": round(cash_t, 2),
-            "card_total": round(card_t, 2),
-            "online_total": round(online_t, 2),
-            "grand_total": round(cash_t + card_t + online_t, 2),
-        }
+        couriers = _rows(conn, "SELECT * FROM horeca_couriers WHERE company_id=? ORDER BY id ASC", (cid,))
+        out = []
+        for crow in couriers:
+            cr_id = crow["id"]
+            ords = _rows(
+                conn,
+                "SELECT * FROM horeca_orders WHERE company_id=? AND courier_id=? AND date(created_at)=?",
+                (cid, cr_id, today_s),
+            )
+            delivered = [o for o in ords if o.get("delivery_status") == "DELIVERED"]
+            active = [o for o in ords if o.get("delivery_status") in ("ASSIGNED", "PICKED_UP")]
+            cash_t = round(sum(_f(o.get("grand_total")) for o in delivered if o.get("payment_expectation") == "CASH"), 2)
+            card_t = round(sum(_f(o.get("grand_total")) for o in delivered if o.get("payment_expectation") == "CARD"), 2)
+            online_t = round(sum(_f(o.get("grand_total")) for o in delivered if o.get("payment_expectation") not in ("CASH", "CARD")), 2)
+            out.append(
+                {
+                    "courier_id": cr_id,
+                    "courier_name": crow.get("name") or "",
+                    "delivered_count": len(delivered),
+                    "active_count": len(active),
+                    "cash_collected": cash_t,
+                    "card_collected": card_t,
+                    "online_paid": online_t,
+                    "total_turnover": round(cash_t + card_t + online_t, 2),
+                }
+            )
+        return True, out
 
-    if cmd == "lookup_horeca_caller_id":
+    if cmd in ("lookup_horeca_caller_id", "trigger_horeca_caller_id"):
         phone = str(args.get("phone") or "").strip()
+        line = str(args.get("line") or "Hat 1").strip() or "Hat 1"
         digits = "".join(ch for ch in phone if ch.isdigit())[-10:]
         cust = None
+        past_orders = []
+        bal = 0.0
         if digits:
             cust = _one(
                 conn,
                 "SELECT id, title, phone, address FROM customers WHERE company_id=? AND replace(replace(replace(phone,' ',''),'-',''),'+','') LIKE ? LIMIT 1",
                 (cid, f"%{digits}"),
             )
+            past_orders = _rows(
+                conn,
+                "SELECT order_no, grand_total, delivery_address, delivery_note, created_at FROM horeca_orders WHERE company_id=? AND replace(replace(replace(customer_phone,' ',''),'-',''),'+','') LIKE ? ORDER BY id DESC LIMIT 10",
+                (cid, f"%{digits}"),
+            )
+            if cust:
+                brow = _one(
+                    conn,
+                    "SELECT COALESCE(SUM(CAST(debit AS REAL) - CAST(credit AS REAL)), 0) AS bal FROM customer_movements WHERE company_id=? AND customer_id=?",
+                    (cid, cust["id"]),
+                )
+                bal = round(_f((brow or {}).get("bal")), 2)
+        last_ord = past_orders[0] if past_orders else None
+        last_summary = (
+            f"{last_ord['order_no']} ({_f(last_ord.get('grand_total')):.2f} TL)"
+            if last_ord
+            else ""
+        )
         return True, {
             "phone": phone,
-            "found": cust is not None,
+            "line": line,
             "customer_id": cust["id"] if cust else None,
             "customer_name": cust["title"] if cust else "",
-            "delivery_address": cust["address"] if cust else "",
-            "last_order_no": None,
-            "last_order_total": 0.0,
-            "order_count": 0,
+            "address": (cust["address"] if cust and cust.get("address") else (last_ord.get("delivery_address") if last_ord else "")) or "",
+            "delivery_note": (last_ord.get("delivery_note") if last_ord else "") or "",
+            "past_order_count": len(past_orders),
+            "last_order_summary": last_summary,
+            "balance": bal,
         }
 
     if cmd == "list_horeca_platform_configs":
         rows = _rows(
             conn,
-            "SELECT platform, restaurant_id, auto_accept, is_active, is_store_open, last_sync_at FROM horeca_platform_configs WHERE company_id=? ORDER BY platform ASC",
+            "SELECT platform, restaurant_id, api_key_enc, api_secret_enc, auto_accept, is_active, is_store_open, last_sync_at FROM horeca_platform_configs WHERE company_id=? ORDER BY platform ASC",
             (cid,),
         )
+        out = []
         for r in rows:
-            r["has_credentials"] = True
-            r["auto_accept"] = bool(r.get("auto_accept"))
-            r["is_active"] = bool(r.get("is_active"))
-            r["is_store_open"] = bool(r.get("is_store_open", 1))
-        return True, rows
+            out.append(
+                {
+                    "platform": r.get("platform") or "",
+                    "restaurant_id": r.get("restaurant_id") or "",
+                    "has_api_key": bool(str(r.get("api_key_enc") or "").strip()),
+                    "has_api_secret": bool(str(r.get("api_secret_enc") or "").strip()),
+                    "auto_accept": bool(r.get("auto_accept")),
+                    "is_active": bool(r.get("is_active")),
+                    "is_store_open": bool(r.get("is_store_open", 1)),
+                    "last_sync_at": r.get("last_sync_at"),
+                }
+            )
+        return True, out
 
     if cmd == "list_horeca_sku_maps":
         rows = _rows(
