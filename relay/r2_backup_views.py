@@ -72,17 +72,21 @@ def _get_r2_client():
     if not account_id or not access_key or not secret_key or not bucket:
         return None, None, "Cloudflare R2 ortam değişkenleri (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME) sunucuda tanımlı değil."
     endpoint_url = f"https://{account_id}.r2.cloudflarestorage.com"
+    try:
+        boto_cfg = BotoConfig(
+            signature_version="s3v4",
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
+        )
+    except TypeError:
+        boto_cfg = BotoConfig(signature_version="s3v4")
     client = boto3.client(
         "s3",
         endpoint_url=endpoint_url,
         aws_access_key_id=access_key,
         aws_secret_access_key=secret_key,
         region_name="auto",
-        config=BotoConfig(
-            signature_version="s3v4",
-            request_checksum_calculation="when_required",
-            response_checksum_validation="when_required",
-        ),
+        config=boto_cfg,
     )
     return client, bucket, None
 
