@@ -141,3 +141,11 @@ RELAY_APP_VERSION = os.environ.get("RELAY_APP_VERSION", "1.0.1").strip()
 RELAY_SNAPSHOT_DIR = BASE_DIR / "snapshots"
 RELAY_SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
 DATA_UPLOAD_MAX_MEMORY_SIZE = RELAY_MAX_SNAPSHOT_BYTES + (2 * 1024 * 1024)
+
+# --- Cloudflare R2 Encrypted Cloud Backup Settings ---
+R2_ACCOUNT_ID = os.environ.get("R2_ACCOUNT_ID", "").strip()
+R2_ACCESS_KEY_ID = os.environ.get("R2_ACCESS_KEY_ID", "").strip()
+R2_SECRET_ACCESS_KEY = os.environ.get("R2_SECRET_ACCESS_KEY", "").strip()
+R2_BUCKET_NAME = os.environ.get("R2_BUCKET_NAME", "").strip()
+R2_PRESIGNED_EXPIRES_SEC = int(os.environ.get("R2_PRESIGNED_EXPIRES_SEC", "300"))
+R2_RETENTION_DAYS = int(os.environ.get("R2_RETENTION_DAYS", "30"))

@@ -108,3 +108,34 @@ class RelayOperation(models.Model):
 
     def __str__(self) -> str:
         return f"[{self.status}] {self.command} ({self.op_id[:8]})"
+
+
+class CloudBackup(models.Model):
+    STATUS_PENDING = "PENDING"
+    STATUS_ACTIVE = "ACTIVE"
+    STATUS_DELETED = "DELETED"
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Yükleniyor"),
+        (STATUS_ACTIVE, "Aktif"),
+        (STATUS_DELETED, "Silindi"),
+    ]
+
+    backup_id = models.CharField(max_length=64, unique=True, db_index=True)
+    tenant_key_hash = models.CharField(max_length=64, db_index=True)
+    hwid = models.CharField(max_length=128, blank=True, default="")
+    object_key = models.CharField(max_length=512)
+    file_name = models.CharField(max_length=255)
+    size_bytes = models.BigIntegerField(default=0)
+    sha256 = models.CharField(max_length=64, blank=True, default="")
+    app_version = models.CharField(max_length=32, default="1.0.1")
+    schema_version = models.IntegerField(default=1)
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True)
+    created_at_utc = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Bulut Yedeği (R2)"
+        verbose_name_plural = "Bulut Yedekleri (R2)"
+        ordering = ["-created_at_utc"]
+
+    def __str__(self) -> str:
+        return f"{self.file_name} [{self.status}] ({self.tenant_key_hash[:8]})"

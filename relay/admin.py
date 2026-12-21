@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import RelayDevice, RelayOperation, RelayTenant
+from .models import CloudBackup, RelayDevice, RelayOperation, RelayTenant
 
 admin.site.site_header = "SKYWOLF HORECA — Relay Yönetimi"
 admin.site.site_title = "SKYWOLF HORECA Relay"
@@ -29,3 +29,11 @@ class RelayOperationAdmin(admin.ModelAdmin):
     list_filter = ("status", "command")
     search_fields = ("op_id", "command", "user_name", "tenant__business_code")
     readonly_fields = ("created_at", "applied_at")
+
+
+@admin.register(CloudBackup)
+class CloudBackupAdmin(admin.ModelAdmin):
+    list_display = ("file_name", "status", "size_bytes", "app_version", "schema_version", "created_at_utc")
+    list_filter = ("status", "app_version")
+    search_fields = ("backup_id", "file_name", "tenant_key_hash", "hwid")
+    readonly_fields = ("backup_id", "tenant_key_hash", "object_key", "sha256", "created_at_utc")
