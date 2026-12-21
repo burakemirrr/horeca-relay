@@ -78,7 +78,11 @@ def _get_r2_client():
         aws_access_key_id=access_key,
         aws_secret_access_key=secret_key,
         region_name="auto",
-        config=BotoConfig(signature_version="s3v4"),
+        config=BotoConfig(
+            signature_version="s3v4",
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
+        ),
     )
     return client, bucket, None
 
@@ -333,3 +337,136 @@ def backup_delete_view(request, backup_id: str):
     rec.status = CloudBackup.STATUS_DELETED
     rec.save(update_fields=["status"])
     return JsonResponse({"success": True, "data": {"deleted": True, "backup_id": rec.backup_id}})
+
+
+@require_GET
+def backup_health_view(request):
+    """5 adımlı Cloudflare R2 bağlantı ve izin (Config / List / Put / Delete / Presign) teşhis ucu."""
+    import time
+
+    tenant_hash, _hwid, err = _authenticate_license(request)
+    if err:
+        return err
+
+    steps = {
+        "config_valid": False,
+        "list_access": False,
+        "write_access": False,
+        "delete_access": False,
+        "presign_ready": False,
+    }
+
+    s3, bucket, r2_err = _get_r2_client()
+    if r2_err:
+        return JsonResponse(
+            {
+                "success": True,
+                "data": {
+                    "success": False,
+                    "bucket": bucket or "",
+                    "existing_object_count": 0,
+                    "latency_ms": 0,
+                    "steps": steps,
+                    "error_code": "CONFIG_INVALID",
+                    "message": r2_err,
+                },
+            }
+        )
+
+    steps["config_valid"] = True
+    t0 = time.monotonic()
+    try:
+        listed = s3.list_objects_v2(Bucket=bucket, MaxKeys=1000)
+        latency_ms = int((time.monotonic() - t0) * 1000)
+        existing_count = len(listed.get("Contents") or [])
+        steps["list_access"] = True
+    except Exception as exc:
+        return JsonResponse(
+            {
+                "success": True,
+                "data": {
+                    "success": False,
+                    "bucket": bucket,
+                    "existing_object_count": 0,
+                    "latency_ms": int((time.monotonic() - t0) * 1000),
+                    "steps": steps,
+                    "error_code": "LIST_FAILED",
+                    "message": f"Bucket listeleme başarısız: {exc}",
+                },
+            }
+        )
+
+    test_key = f"__healthcheck/skywolf_r2_test_{int(time.time())}.txt"
+    try:
+        s3.put_object(Bucket=bucket, Key=test_key, Body=b"Skywolf R2 Test OK", ContentType="text/plain")
+        steps["write_access"] = True
+    except Exception as exc:
+        return JsonResponse(
+            {
+                "success": True,
+                "data": {
+                    "success": False,
+                    "bucket": bucket,
+                    "existing_object_count": existing_count,
+                    "latency_ms": latency_ms,
+                    "steps": steps,
+                    "error_code": "WRITE_FAILED",
+                    "message": f"Yazma testi başarısız: {exc}",
+                },
+            }
+        )
+
+    try:
+        s3.delete_object(Bucket=bucket, Key=test_key)
+        steps["delete_access"] = True
+    except Exception as exc:
+        return JsonResponse(
+            {
+                "success": True,
+                "data": {
+                    "success": False,
+                    "bucket": bucket,
+                    "existing_object_count": existing_count,
+                    "latency_ms": latency_ms,
+                    "steps": steps,
+                    "error_code": "DELETE_FAILED",
+                    "message": f"Silme testi başarısız: {exc}",
+                },
+            }
+        )
+
+    try:
+        expires = int(getattr(settings, "R2_PRESIGNED_EXPIRES_SEC", 300))
+        g_url = s3.generate_presigned_url("get_object", Params={"Bucket": bucket, "Key": test_key}, ExpiresIn=expires)
+        p_url = s3.generate_presigned_url("put_object", Params={"Bucket": bucket, "Key": test_key}, ExpiresIn=expires)
+        steps["presign_ready"] = bool(g_url.startswith("https://") and p_url.startswith("https://"))
+    except Exception as exc:
+        return JsonResponse(
+            {
+                "success": True,
+                "data": {
+                    "success": False,
+                    "bucket": bucket,
+                    "existing_object_count": existing_count,
+                    "latency_ms": latency_ms,
+                    "steps": steps,
+                    "error_code": "PRESIGN_FAILED",
+                    "message": f"Presigned URL testi başarısız: {exc}",
+                },
+            }
+        )
+
+    return JsonResponse(
+        {
+            "success": True,
+            "data": {
+                "success": True,
+                "bucket": bucket,
+                "existing_object_count": existing_count,
+                "latency_ms": latency_ms,
+                "steps": steps,
+                "error_code": None,
+                "message": "Cloudflare R2 bağlantısı ve tüm izinler (Okuma/Yazma/Silme/Presign) başarıyla doğrulandı.",
+            },
+        }
+    )

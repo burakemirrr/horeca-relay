@@ -25,6 +25,7 @@ urlpatterns = [
     path("api/v1/horeca/backup/init-upload", r2_backup_views.backup_init_upload_view, name="r2-backup-init-upload"),
     path("api/v1/horeca/backup/confirm", r2_backup_views.backup_confirm_view, name="r2-backup-confirm"),
     path("api/v1/horeca/backup/list", r2_backup_views.backup_list_view, name="r2-backup-list"),
+    path("api/v1/horeca/backup/health", r2_backup_views.backup_health_view, name="r2-backup-health"),
     path("api/v1/horeca/backup/init-download", r2_backup_views.backup_init_download_view, name="r2-backup-init-download"),
     path("api/v1/horeca/backup/<str:backup_id>", r2_backup_views.backup_delete_view, name="r2-backup-delete"),
     path("api/pwa/rpc", pwa_rpc.pwa_rpc_view, name="pwa-rpc"),
