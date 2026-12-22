@@ -470,7 +470,7 @@ def backup_health_view(request):
                 "latency_ms": latency_ms,
                 "steps": steps,
                 "error_code": None,
-                "message": "Cloudflare R2 bağlantısı ve tüm izinler (Okuma/Yazma/Silme/Presign) başarıyla doğrulandı.",
+                "message": "Bulut yedekleme sunucusu bağlantısı ve tüm izinler başarıyla doğrulandı.",
             },
         }
     )
