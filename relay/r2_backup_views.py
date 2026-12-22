@@ -70,7 +70,7 @@ def _get_r2_client():
     secret_key = getattr(settings, "R2_SECRET_ACCESS_KEY", "").strip()
     bucket = getattr(settings, "R2_BUCKET_NAME", "").strip()
     if not account_id or not access_key or not secret_key or not bucket:
-        return None, None, "Cloudflare R2 ortam değişkenleri (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME) sunucuda tanımlı değil."
+        return None, None, "Bulut yedekleme servisi sunucuda yapılandırılmamış."
     endpoint_url = f"https://{account_id}.r2.cloudflarestorage.com"
     try:
         boto_cfg = BotoConfig(
@@ -183,8 +183,8 @@ def backup_init_upload_view(request):
             },
             ExpiresIn=expires,
         )
-    except Exception as exc:
-        return JsonResponse({"success": False, "error": f"Presigned yükleme URL'si üretilemedi: {exc}"}, status=502)
+    except Exception:
+        return JsonResponse({"success": False, "error": "Güvenli yükleme bağlantısı oluşturulamadı."}, status=502)
 
     CloudBackup.objects.create(
         backup_id=backup_id,
@@ -238,10 +238,10 @@ def backup_confirm_view(request):
         head = s3.head_object(Bucket=bucket, Key=rec.object_key)
         actual_size = int(head.get("ContentLength") or 0)
         if actual_size <= 0:
-            return JsonResponse({"success": False, "error": "R2 üzerindeki dosya boş."}, status=400)
+            return JsonResponse({"success": False, "error": "Bulut sunucusundaki yedek dosyası boş."}, status=400)
         rec.size_bytes = actual_size
     except Exception:
-        return JsonResponse({"success": False, "error": "Yedek dosyası R2 depolamada doğrulanamadı."}, status=400)
+        return JsonResponse({"success": False, "error": "Yedek dosyası bulut sunucusunda doğrulanamadı."}, status=400)
 
     if sha256 and len(sha256) == 64:
         rec.sha256 = sha256
@@ -299,8 +299,8 @@ def backup_init_download_view(request):
             Params={"Bucket": bucket, "Key": rec.object_key},
             ExpiresIn=expires,
         )
-    except Exception as exc:
-        return JsonResponse({"success": False, "error": f"Presigned indirme URL'si üretilemedi: {exc}"}, status=502)
+    except Exception:
+        return JsonResponse({"success": False, "error": "Güvenli indirme bağlantısı oluşturulamadı."}, status=502)
 
     return JsonResponse(
         {
@@ -390,12 +390,12 @@ def backup_health_view(request):
                 "success": True,
                 "data": {
                     "success": False,
-                    "bucket": bucket,
+                    "bucket": "",
                     "existing_object_count": 0,
                     "latency_ms": int((time.monotonic() - t0) * 1000),
                     "steps": steps,
                     "error_code": "LIST_FAILED",
-                    "message": f"Bucket listeleme başarısız: {exc}",
+                    "message": "Bulut yedekleme okuma/listeleme testi başarısız oldu.",
                 },
             }
         )
@@ -410,12 +410,12 @@ def backup_health_view(request):
                 "success": True,
                 "data": {
                     "success": False,
-                    "bucket": bucket,
+                    "bucket": "",
                     "existing_object_count": existing_count,
                     "latency_ms": latency_ms,
                     "steps": steps,
                     "error_code": "WRITE_FAILED",
-                    "message": f"Yazma testi başarısız: {exc}",
+                    "message": "Bulut yedekleme yazma testi başarısız oldu.",
                 },
             }
         )
@@ -429,12 +429,12 @@ def backup_health_view(request):
                 "success": True,
                 "data": {
                     "success": False,
-                    "bucket": bucket,
+                    "bucket": "",
                     "existing_object_count": existing_count,
                     "latency_ms": latency_ms,
                     "steps": steps,
                     "error_code": "DELETE_FAILED",
-                    "message": f"Silme testi başarısız: {exc}",
+                    "message": "Bulut yedekleme silme testi başarısız oldu.",
                 },
             }
         )
@@ -450,12 +450,12 @@ def backup_health_view(request):
                 "success": True,
                 "data": {
                     "success": False,
-                    "bucket": bucket,
+                    "bucket": "",
                     "existing_object_count": existing_count,
                     "latency_ms": latency_ms,
                     "steps": steps,
                     "error_code": "PRESIGN_FAILED",
-                    "message": f"Presigned URL testi başarısız: {exc}",
+                    "message": "Bulut güvenli aktarım testi başarısız oldu.",
                 },
             }
         )
@@ -465,7 +465,7 @@ def backup_health_view(request):
             "success": True,
             "data": {
                 "success": True,
-                "bucket": bucket,
+                "bucket": "",
                 "existing_object_count": existing_count,
                 "latency_ms": latency_ms,
                 "steps": steps,
