@@ -1,4 +1,4 @@
-const CACHE_NAME = "skywolf-horeca-pwa-v7";
+const CACHE_NAME = "skywolf-horeca-pwa-v8";
 const SHELL = ["/", "/manifest.webmanifest", "/favicon.ico", "/horeca-logo.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
